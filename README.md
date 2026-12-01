@@ -30,7 +30,7 @@ cd native/android
 
 需要本机 `JAVA_HOME` 与 Android SDK。签名文件在 `native/android/.signing/`，不纳入 Git；新环境参考 `release-signing.properties.example`。APK 位于 `app/build/outputs/apk/release/app-release.apk`。
 
-推送到 GitHub 后，[Android APK](https://github.com/ZoomZhao/RacingClub/actions/workflows/android-apk.yml) 工作流会跑 Node 测试、Swift 核心测试、iOS SDK 编译，以及 Android 单元测试和签名 Release 打包。产物在该次运行的 Artifacts 里，保留 14 天。
+推送到 GitHub 后，[Android APK](https://github.com/ZoomZhao/RacingClub/actions/workflows/android-apk.yml) 工作流会运行 Android Release 单元测试，构建并验证签名 APK。APK 和测试报告会上传到该次运行的 Artifacts，保留 14 天。
 
 ## iOS
 
