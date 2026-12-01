@@ -30,7 +30,7 @@ jobs:
 
   ios-core:
     name: Swift core, shared sessions and iOS SDK type check
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - name: Check out source
