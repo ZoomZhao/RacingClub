@@ -25,11 +25,12 @@ internal fun parseRules(json:String):Rules {
 /** Same JSON shape as progress-v1 has always stored, so existing saves keep loading. */
 internal fun encodeProgress(p:SavedProgress):String {
  val a=JSONArray();p.placed.forEach{a.put(encode(it))}
- return JSONObject().put("placed",a).put("moves",p.moves).put("hints",p.hints).put("elapsed",p.elapsed).put("start",p.start).put("finish",p.finish).put("finished",p.finished).toString()
+ return JSONObject().put("version",2).put("updatedAt",p.updatedAt).put("placed",a).put("moves",p.moves).put("hints",p.hints).put("elapsed",p.elapsed).put("start",p.start).put("finish",p.finish).put("finished",p.finished).toString()
 }
 internal fun decodeProgress(json:String):SavedProgress?=runCatching {
  val o=JSONObject(json)
- SavedProgress(placements(o.optJSONArray("placed")?:JSONArray()),o.optInt("moves"),o.optInt("hints"),o.optLong("elapsed"),o.optString("start"),o.optString("finish"),o.optBoolean("finished"))
+ require(o.optInt("version",1) in 1..2)
+ SavedProgress(placements(o.optJSONArray("placed")?:JSONArray()),o.optInt("moves").coerceAtLeast(0),o.optInt("hints").coerceAtLeast(0),o.optLong("elapsed").coerceAtLeast(0),o.optString("start"),o.optString("finish"),o.optBoolean("finished"),o.optLong("updatedAt").coerceAtLeast(0))
 }.getOrNull()
 
 internal fun encodeScores(records:List<Score>):String {
@@ -38,5 +39,10 @@ internal fun encodeScores(records:List<Score>):String {
 }
 internal fun decodeScores(json:String):List<Score> =runCatching {
  val a=JSONArray(json)
- (0 until a.length()).map{val o=a.getJSONObject(it);Score(o.getInt("level"),o.getLong("millis"),o.getInt("moves"),o.getInt("hints"),o.getLong("timestamp"))}
+ (0 until a.length()).mapNotNull{index->
+  runCatching {
+   val o=a.getJSONObject(index)
+   Score(o.getInt("level"),o.getLong("millis"),o.getInt("moves"),o.getInt("hints"),o.getLong("timestamp"))
+  }.getOrNull()?.takeIf{it.level>0&&it.millis>=0&&it.moves>=0&&it.hints>=0}
+ }
 }.getOrDefault(emptyList())

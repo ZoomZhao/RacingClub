@@ -19,7 +19,7 @@ import ImageIO
 }
 final class MemoryStore:ProgressStore {
  var records:[Int:ProgressRecord]=[:]
- var inProgressLevels:Set<Int> {Set(records.filter{!$0.value.finished && !$0.value.placed.isEmpty}.keys)}
+ var inProgressLevels:Set<Int> {Set(records.filter{$0.value.hasProgress}.keys)}
  func load(level:Int)->ProgressRecord? {records[level]}
  func save(_ record:ProgressRecord,level:Int){records[level]=record}
  func clearAll(){records.removeAll()}
@@ -30,9 +30,9 @@ final class MemoryLeaderboard:LeaderboardRepository {
  func save(_ score:Score){scores.append(score)}
 }
 struct ScenarioFile:Decodable {let schemaVersion:Int;let scenarios:[Scenario]}
-struct Scenario:Decodable {let id:String;let level:Int;let fixture:String?;let actions:[Action];let expect:Expect}
-struct Action:Decodable {let op:String;let ms:Int?;let letter:String?}
-struct Expect:Decodable {let millis:Int?;let moves:Int?;let hints:Int?;let start:String?;let finish:String?}
+struct Scenario:Decodable {let id:String;let level:Int;let fixture:String?;let openEndpoints:Bool?;let actions:[Action];let expect:Expect}
+struct Action:Decodable {let op:String;let ms:Int?;let letter:String?;let id:Int?;let turns:Int?;let x:Int?;let y:Int?}
+struct Expect:Decodable {let millis:Int?;let moves:Int?;let hints:Int?;let start:String?;let finish:String?;let rotation:Int?;let placed:Int?;let running:Bool?;let solved:Bool?;let scores:Int?;let inProgress:Bool?;let board:[Placement]?;let endpointPairs:Int?}
 
 func check(_ ok:Bool,_ message:@autoclosure ()->String,line:Int=#line){if !ok{FileHandle.standardError.write("FAIL line \(line): \(message())\n".data(using:.utf8)!);exit(1)}}
 
@@ -55,7 +55,16 @@ func check(_ ok:Bool,_ message:@autoclosure ()->String,line:Int=#line){if !ok{Fi
   check(file.schemaVersion==1,"scenario schemaVersion \(file.schemaVersion)")
   check(!file.scenarios.isEmpty,"no shared scenarios")
   for s in file.scenarios{
-   let h=Harness(data);h.start(s.level,fixture:s.fixture)
+   var scenarioData=data
+   if s.openEndpoints==true{
+    let raw=try Data(contentsOf:URL(fileURLWithPath:args[1]))
+    var json=try JSONSerialization.jsonObject(with:raw) as! [String:Any]
+    var levels=json["levels"] as! [[String:Any]]
+    levels[s.level-1]["start"]=NSNull();levels[s.level-1]["finish"]=NSNull()
+    json["levels"]=levels
+    scenarioData=try JSONDecoder().decode(GameData.self,from:JSONSerialization.data(withJSONObject:json))
+   }
+   let h=Harness(scenarioData);h.start(s.level,fixture:s.fixture)
    for a in s.actions{
     switch a.op{
     case "advance":h.clock.advance(ms:a.ms ?? 0)
@@ -65,21 +74,63 @@ func check(_ ok:Bool,_ message:@autoclosure ()->String,line:Int=#line){if !ok{Fi
     case "undo":h.game.undo()
     case "choose-start":h.game.choose(a.letter ?? "",finish:false)
     case "choose-finish":h.game.choose(a.letter ?? "",finish:true)
+    case "select":h.game.select(a.id ?? 0)
+    case "rotate":h.game.rotate(a.turns ?? 1)
+    case "place":h.game.place(a.x ?? 0,a.y ?? 0)
+    case "check-run":h.game.checkRoute();h.clock.advance(ms:250)
+    case "finish-run":h.game.finishRun()
+    case "clear-progress":h.game.clearAllProgress()
     default:check(false,"\(s.id): unknown op \(a.op)")
     }
    }
    let g=h.game,e=s.expect
+   if let v=e.board{check(g.placed==v,"\(s.id): board and stack order")}
+   if let v=e.endpointPairs{check(g.matchingRoutes().count==v,"\(s.id): endpoint pairs")}
    if let v=e.millis{check(g.millis==v,"\(s.id): millis \(g.millis) != \(v)")}
    if let v=e.moves{check(g.moves==v,"\(s.id): moves \(g.moves) != \(v)")}
    if let v=e.hints{check(g.hints==v,"\(s.id): hints \(g.hints) != \(v)")}
    if let v=e.start{check(g.chosenStart==v,"\(s.id): start '\(g.chosenStart)' != '\(v)'")}
    if let v=e.finish{check(g.chosenFinish==v,"\(s.id): finish '\(g.chosenFinish)' != '\(v)'")}
+   if let v=e.rotation{check(g.rotation==v,"\(s.id): rotation")}
+   if let v=e.placed{check(g.placed.count==v,"\(s.id): placed")}
+   if let v=e.running{check(g.running==v,"\(s.id): running")}
+   if let v=e.solved{check(g.solved(s.level)==v,"\(s.id): solved")}
+   if let v=e.scores{check(h.scores.scores.count==v,"\(s.id): scores")}
+   if let v=e.inProgress{check(g.inProgress(s.level)==v,"\(s.id): in progress")}
   }
   try iosSpecific(data,resources:URL(fileURLWithPath:args[3]))
   print("Swift session: \(file.scenarios.count) shared scenarios plus run timing, dialogs, restore, orientation, cache and art checks passed.")
  }
 
  @MainActor static func iosSpecific(_ data:GameData,resources:URL) throws {
+  do {
+   let h=Harness(data),g=h.game;h.start(3,fixture:"solution-pieces");h.clock.advance(ms:250)
+   h.clock.advance(ms:1000);let progress=g.runProgress();g.appDidEnterBackground();h.clock.advance(ms:60000)
+   check(g.running && abs(g.runProgress()-progress)<0.00001 && h.scores.scores.count==1,"background freezes the run")
+   g.appDidBecomeActive();h.clock.advance(ms:500);check(g.running && g.runProgress()>progress,"run resumes from paused position")
+  }
+  do {
+   let suite="racingclub-migration-\(UUID().uuidString)",defaults=UserDefaults(suiteName:suite)!
+   defer{defaults.removePersistentDomain(forName:suite)}
+   let legacy="{\"placed\":[],\"moves\":1,\"hints\":0,\"elapsed\":2,\"finished\":false,\"start\":\"A\",\"finish\":\"\"}".data(using:.utf8)!
+   defaults.set(legacy,forKey:"level-65");defaults.set(Data("broken".utf8),forKey:"level-66")
+   let bad=ProgressRecord(placed:[Placement(id:1,x:Int.max,y:0,r:0)],moves:Int.max,hints:Int.max,elapsed:1e100,finished:false,start:"Z",finish:nil,updatedAt:100)
+   defaults.set(try JSONEncoder().encode(bad),forKey:"level-76")
+   let oldFinished=ProgressRecord(placed:[],moves:0,hints:0,elapsed:0,finished:true,start:nil,finish:nil)
+   defaults.set(try JSONEncoder().encode(oldFinished),forKey:"level-3")
+   let ids=data.levels.map(\.id),store=UserDefaultsProgressStore(defaults:defaults,levels:ids),board=LocalLeaderboard(defaults:defaults)
+   board.save(Score(level:4,millis:900,moves:2,hints:0,timestamp:Date()))
+   let clock=ManualClock(),g=Game(data:data,repository:board,store:store,now:{clock.now},schedule:clock.scheduler)
+   check(g.solved(3) && !g.solved(4) && g.inProgress(65),"only explicit legacy completion migrates; endpoint-only game resumes")
+   check(g.selectedDifficultyId==data.levels[64].difficultyId && g.recommendedLevel(g.selectedDifficultyId).id == 65,"most recent unfinished endpoint progress is recommended")
+   check(!g.inProgress(76) && !data.fits(bad.placed[0]),"invalid coordinates do not create a resumable game")
+   g.start(data.levels[75]);check(g.millis==0 && g.moves==0 && g.hints==0,"invalid counters ignored")
+   check(defaults.data(forKey:"level-65")==legacy && defaults.data(forKey:"level-v2-65") != nil,"migration retains the legacy record")
+   g.clearAllProgress()
+   let reopened=UserDefaultsProgressStore(defaults:defaults,levels:ids)
+   let restarted=Game(data:data,repository:board,store:reopened,now:{clock.now},schedule:clock.scheduler)
+   check(restarted.solvedLevels.isEmpty && board.list(level:4).count==1,"clear survives restart while scores remain")
+  }
   // A dialog opened inside the 250 ms window cancels the run; nothing is scored while it is open.
   do{
    let h=Harness(data),g=h.game;h.start(3,fixture:"solution-pieces")

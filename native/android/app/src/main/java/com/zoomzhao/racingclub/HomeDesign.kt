@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -38,7 +39,10 @@ private fun ink(d:Difficulty)=Color(readableInk(android.graphics.Color.parseColo
     val range="${d.firstLevel.toString().padStart(2,'0')}–${d.lastLevel}"
     Box(modifier.height((44f+max(0f,fontScale-1f)*24f).dp).clip(shape).background(if(active)color else Panel,shape).border(1.dp,if(active)color else Line,shape).clickable(role=Role.Tab,onClick=onClick).semantics{contentDescription="难度 ${d.label} ${d.originalLabel}";stateDescription="$range，${if(active)"已选择"else"未选择"}";selected=active}) {
         Column(Modifier.fillMaxSize().padding(vertical=3.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-            Box(Modifier.size(16.dp).background(if(active)Color.White.copy(alpha=.22f)else color,CircleShape),contentAlignment=Alignment.Center){
+            Box(Modifier.size(18.dp,17.dp).drawBehind {
+                val flag=Path().apply{moveTo(0f,0f);lineTo(size.width,0f);lineTo(size.width,size.height);lineTo(size.width/2,size.height*.73f);lineTo(0f,size.height);close()}
+                drawPath(flag,if(active)Color.White.copy(alpha=.25f)else color)
+            },contentAlignment=Alignment.Center){
                 Text(listOf("I","II","III","IV","V")[index],fontSize=(9f/fontScale).sp,fontFamily=FontFamily.Serif,fontWeight=FontWeight.Bold,color=Color(0xfffff3d6),maxLines=1)
             }
             Spacer(Modifier.height(3.dp))
@@ -52,17 +56,19 @@ private fun ink(d:Difficulty)=Color(readableInk(android.graphics.Color.parseColo
 
 /** Level card: chapter-colored top edge, big serif number, one status line. Solved levels turn green. */
 @Composable internal fun ChallengePlaque(s:GameState,l:Level,d:Difficulty,height:Dp,modifier:Modifier=Modifier) {
-    val done=s.solved(l.id);val inProgress=!done&&s.inProgress(l.id);val best=s.best(l.id)
-    val fontScale=LocalDensity.current.fontScale;val shape=RoundedCornerShape(12.dp)
+    val inProgress=s.inProgress(l.id);val done=s.solved(l.id)&&!inProgress;val best=s.best(l.id)
+    val fontScale=LocalDensity.current.fontScale;val shape=RoundedCornerShape(10.dp)
+    val recommended=s.recommendedLevel().id==l.id
     val amber=Color(InProgressInk)
-    BoxWithConstraints(modifier.height(height).clip(shape).background(if(done)Green else Panel,shape).border(if(inProgress)1.5.dp else 1.dp,if(done)Green else if(inProgress)amber.copy(alpha=.55f)else Line,shape).clickable(role=Role.Button){s.start(l)}.semantics{contentDescription="进入挑战 ${l.number}";stateDescription=if(done)"已完成"else if(inProgress)"进行中"else"未开始"}) {
+    BoxWithConstraints(modifier.height(height).clip(shape).background(if(done)Green else Panel,shape).border(if(inProgress||recommended)1.5.dp else 1.dp,if(recommended)Accent else if(done)Green else if(inProgress)amber.copy(alpha=.55f)else Line,shape).clickable(role=Role.Button){s.start(l)}.semantics{contentDescription="进入挑战 ${l.number}";stateDescription=(if(done)"已完成"else if(inProgress)"进行中"else"未开始")+if(recommended)"，推荐挑战"else""}) {
         val compact=maxWidth<100.dp||fontScale>1.15f
         Box(Modifier.fillMaxWidth().height(4.dp).background(if(done)Accent else tint(d).copy(alpha=.85f)))
-        Column(Modifier.fillMaxSize().padding(start=11.dp,end=9.dp,top=9.dp,bottom=7.dp),verticalArrangement=Arrangement.SpaceBetween){
+        Column(Modifier.fillMaxSize().padding(start=8.dp,end=7.dp,top=5.dp,bottom=3.dp),verticalArrangement=Arrangement.SpaceBetween){
             Row(Modifier.fillMaxWidth().weight(1f),verticalAlignment=Alignment.CenterVertically){
-                Text(l.number,fontSize=(26/fontScale.coerceAtMost(1.2f)).sp,lineHeight=29.sp,fontWeight=FontWeight.Bold,fontFamily=FontFamily.Serif,color=if(done)Color(0xfffff6df)else Green,maxLines=1)
+                Text(l.number,fontSize=(22/fontScale.coerceAtMost(1.2f)).sp,lineHeight=24.sp,fontWeight=FontWeight.Bold,fontFamily=FontFamily.Serif,color=if(done)Color(0xfffff6df)else Green,maxLines=1)
                 Spacer(Modifier.weight(1f))
-                Box(Modifier.size(22.dp).background(if(done)Accent else if(inProgress)amber.copy(alpha=.12f)else Well,CircleShape),contentAlignment=Alignment.Center){
+                if(recommended)Text(if(inProgress)"继续" else if(done)"重玩" else "下一关",fontSize=9.sp,fontWeight=FontWeight.Bold,color=if(done)Color(0xffffe0a0)else HintInk,maxLines=1)
+                else Box(Modifier.size(20.dp).background(if(done)Accent else if(inProgress)amber.copy(alpha=.12f)else Well,CircleShape),contentAlignment=Alignment.Center){
                     Icon(if(done)Icons.Default.Check else if(inProgress)Icons.Default.Schedule else Icons.AutoMirrored.Filled.ArrowForward,null,Modifier.size(13.dp),tint=if(done)Color.White else if(inProgress)amber else Brown)
                 }
             }
@@ -74,7 +80,7 @@ private fun ink(d:Difficulty)=Color(readableInk(android.graphics.Color.parseColo
                 // Unfinished boards say so in words; the clock icon alone was easy to miss.
                 Text("进行中",fontSize=10.sp,lineHeight=12.sp,fontWeight=FontWeight.Bold,color=amber,maxLines=1)
                 Text(details,fontSize=10.sp,lineHeight=12.sp,color=Brown,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
-            }else Text(if(compact)details else "${d.label} · $details",fontSize=10.sp,lineHeight=12.sp,color=Brown,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }else Text(if(best!=null)"历史最佳 $details" else if(compact)details else "${d.label} · $details",fontSize=10.sp,lineHeight=12.sp,color=Brown,maxLines=1,overflow=TextOverflow.Ellipsis)
         }
     }
 }

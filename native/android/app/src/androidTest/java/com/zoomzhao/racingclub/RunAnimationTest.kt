@@ -19,7 +19,7 @@ class RunAnimationTest {
         val ins=InstrumentationRegistry.getInstrumentation();val device=UiDevice.getInstance(ins)
         Configurator.getInstance().waitForIdleTimeout=100
         val dir=File(ins.targetContext.getExternalFilesDir(null),"validation").apply{mkdirs()}
-        ins.targetContext.getSharedPreferences("progress-v1",0).edit().clear().commit()
+        cleanTestProgress(ins.targetContext)
         ins.targetContext.getSharedPreferences("leaderboard-v1",0).edit().clear().commit()
         fun find(label:String):AccessibilityNodeInfo? {
             fun walk(n:AccessibilityNodeInfo?):AccessibilityNodeInfo? {
@@ -37,14 +37,15 @@ class RunAnimationTest {
             val boardDeadline=SystemClock.uptimeMillis()+5000
             while(find("棋盘")==null&&SystemClock.uptimeMillis()<boardDeadline)SystemClock.sleep(50)
             assertNotNull(find("棋盘"));assertNull("Editing leaves the board free of the horse",find("马儿"))
-            scenario.onActivity{repeat(3){s.hint()}}
-            val end=SystemClock.uptimeMillis()+6000
+            val goal=requireNotNull(find("目标 1：5号"))
+            ins.runOnMainSync{repeat(3){s.hint()}}
+            val end=SystemClock.uptimeMillis()+10000
             var pulsed=false;val observed=linkedSetOf<String>()
             var frozen=0L;var scoreCount=0;var moves=0
             var pulseImage:android.graphics.Bitmap?=null
             fun state(n:AccessibilityNodeInfo?)=n?.stateDescription?.toString()?.takeIf{it.isNotEmpty()}?:n?.parent?.stateDescription?.toString().orEmpty()
             while(SystemClock.uptimeMillis()<end){
-                val node=find("目标 1：5号")
+                val node=if(goal.refresh())goal else find("目标 1：5号")
                 observed+=state(node)
                 if(state(node).contains("完成动效中")){
                     assertNotNull("Horse appears only for the completed route animation",find("马儿"))

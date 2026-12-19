@@ -6,18 +6,20 @@
 
 ## 玩法
 
-- 横屏。左侧 5×4 棋盘，右侧是障碍顺序和本关拼板。棋盘是立体 3D 视角（拼板有厚度、栏杆立起、门牌竖立），计时器浮在棋盘左上角，棋盘会让出这一条，不会被遮住。
-- 棋盘下方是固定操作栏：左边是当前拼板的逆时针 / 顺时针 / 移回，右边是撤销 / 提示 / 重置。按钮不浮在棋盘上，不会挡住拼板。跑动时这里换成靠左的「跳过动画」和「已跨越 x / n」进度条，连点提示不会误触。
-- 点拼板选中，再点一次就转 90°（方向跟随设置）；点空格或边框取消选中。托盘卡片显示拼板的实际朝向，托盘里的拼板也能先转好再放。
-- 拼板按题目首次出现的顺序排列，重复编号只显示一次；托盘按 2:1 长条卡片排布，拼板多的关卡右侧会略加宽。可以从右侧拖入，也可以拖动棋盘上的拼板；拖动时拼板会抬起并高亮落点。棋盘内允许临时重叠，后放的叠在上面；重叠未消除时不通关。
-- 旋转绕拼板的一个角转 90°，只有转出棋盘时才换角或向内收；棋盘中部连续转 4 次回到原格。
-- 以上新界面和 3D 棋盘目前只在 Android 上；iOS 仍是原来的平面界面。
-- 首页或对局里的「设置」可以选择只显示顺时针、只显示逆时针，或两个方向都显示。同一页可以清除全部分关进度和完成标记，清除前会再确认一次；本机最佳成绩保留。
-- Android 和 Web 的第 65–80 关会根据摆好的路线自动确定起终点。若有多组可行的起终点，可点入口字母选择，两端可以相同。路线和端点都正确时自动停止计时并沿路跑动：走过的路线亮起金色轨迹，前方是虚线引导，马儿是 Quaternius 的开源低多边形马（CC0，带骨骼动画），用与棋盘同一光照和透视实时绘制，平地播放袭步动画，跳栏时切换到起跳、腾空、落地动画，马蹄扬尘，每跳过一道栏杆迸出同色光环。可跳过动画。
-- 通关页有关卡奖章、按提示用量给出的 1–3 星、用时（首次通关 / 新纪录 / 名次）、步数和本关最佳，可以「再来一次」或「挑战下一关」。
-- 最短边达到 600dp 的平板会加大棋盘和右侧托盘，十块拼板保持可点。
+- 使用横屏双栏。左侧是 5×4 棋盘和固定操作栏，右侧是路线、拼板托盘和放置反馈。计时器在棋格外。第 1 关会显示可关闭的四步引导，局内可从玩法说明重看。
+- 点拼板选中，再点一次转 90°。选中托盘里的拼板后可以先旋转再点空格放置，也可以直接拖入棋盘。拖动时显示落点，越界时保留原位。临时重叠时，点托盘里的下层拼板可将它置顶。消除重叠后才会判定通关。
+- 拼板按题面首次出现的顺序排列，重复编号只在托盘里出现一次。路线上的重复障碍仍要逐次跨过。托盘按剩余空间调整列数，必要时局部滚动。
+- 旋转绕拼板的一个角进行。只有转出棋盘时才换角或向内收，棋盘中部连续转 4 次回到原格。首页和对局设置都能选择双向、仅顺时针或仅逆时针。
+- 三端第 65–80 关都支持自动识别起终点。只剩一组可行组合时自动补齐，存在多组时点入口木牌选择。两端可以相同。若手选端点与棋面冲突，棋面会保留，方便继续修改。
+- 路线满足要求并稳定 250 毫秒后起跑。起跑时停表并记录一次成绩。跑动时显示金色轨迹、跨栏进度和跳过按钮。减少动效时可直接进入结算。结算显示奖章、星级、用时、步数、提示和本关最佳，支持重玩、下一关和回到选关。
 
-已接入 01–80 关和 10 块道路拼板：入门 01–16、初级 17–32、专家 33–48、大师 49–64、宗师 65–80。完成标记、未完成摆放和每关最佳成绩保存在本机。
+共 80 关，自由选关。五档难度为入门 01–16、初级 17–32、专家 33–48、大师 49–64、宗师 65–80。首页优先继续所选难度中最近操作的未完成棋局，只选择起点或终点也会保留。没有未完成棋局时推荐首个未通关的关卡。
+
+## 存档与兼容性
+
+三端各自保存本机数据。Android 将 `progress-v1` 迁移到 `progress-v2`，iOS 将 `level-<id>` 逐关迁移到 `level-v2-<id>`，Web 将 `racingclub.web.v1` 迁移到 `racingclub.web.v2`。迁移会核对写入结果，失败保留旧数据。Android 和 Web 对局用时以毫秒存储，iOS 用秒，排行榜统一使用毫秒。
+
+旧档中只有明确的完成标记或已结束的关卡记录才计入完成数。仅有历史成绩时保留最佳纪录。清空全部进度需要再次确认，清空后保留成绩和旋转偏好。每关本机榜保留前 10 条，独立完成优先，再按用时和步数排序。
 
 ## Android
 
@@ -38,10 +40,11 @@ cd native/android
 
 ```sh
 sh tools/verify-swift-core.sh
+sh tools/verify-swift-layout.sh
 node tools/build-ios.mjs
 ```
 
-命令行产物是未签名 `.app`。真机需要在 Xcode 选择开发团队并签名。
+iOS 使用 SwiftUI Canvas 绘制透视棋面、立体栏杆和马匹网格，触点复用棋面投影的逆变换。`verify-swift-layout.sh` 在 macOS 离屏渲染实际 SwiftUI 视图并检查触点映射，截图保存在 `output/swift-layout/`。这项测试不覆盖 iOS 真机的安全区、帧率或 VoiceOver。命令行产物是未签名的 `.app`，真机安装需要在 Xcode 中选择开发团队并签名。
 
 ## Web 版
 
@@ -51,10 +54,24 @@ npm start
 
 打开 `http://localhost:4173`。默认只监听本机。Web 版包含全部 80 关，规则、提示、排行榜和 3D 棋盘与 Android 一致，用 Canvas 2D 绘制，不依赖第三方库。
 
-- `src/rules.js`：不含 DOM 的规则与会话（放置、旋转、撤销、提示、路线判定、计时、本机存档），由 `tests/web-rules.test.mjs` 覆盖。
-- `src/scene.js`：3D 棋盘、障碍、木牌和马的绘制，马使用与 Android 相同的 `horse.bin`。
-- `src/app.js` 与 `src/style.css`：关卡列表、游戏页、结束页和对话框；支持拖拽、点按、键盘（数字选板、R/E/Q 旋转、方向键移动、Delete 移回、Ctrl+Z 撤销、H 提示）。
-- 布局：电脑与平板横屏为棋盘在左、路线和拼板在右；竖屏与手机为上下排列；手机横屏为紧凑双栏。存档保存在 `localStorage` 的 `racingclub.web.v1`。
+- `src/rules.js` 包含规则、对局和存档。中途切到后台、竖屏或窗口太窄时会暂停对局，未完成的拖动会取消。恢复横屏后可以继续。仅在玩家主动进入全屏且浏览器支持时尝试锁定方向。
+- `src/app.js`、`src/layout.js` 和 `src/style.css` 实现双栏、托盘、操作栏和弹窗。`src/scene.js` 绘制立体棋盘和马匹。鼠标悬停在空格可预览落点。
+- 支持拖拽、点按和键盘操作。聚焦难度标签时左右方向键切换难度。进入对局后用数字选板（0 选 10 号），Enter 放置，R/E/Q 旋转，方向键移动，Delete 移回，Esc 取消选择，Ctrl/⌘ + Z 撤销，H 提示。
+
+## 验证与交付
+
+```sh
+npm ci
+npm test
+npx playwright-core install --only-shell chromium
+npm run test:ui
+```
+
+`npm run build:web` 生成可部署到静态 HTTP 服务器的 `dist/web/`。`npm run test:ui` 会先构建，再用 Chromium 对发布目录验证八种横屏尺寸和关键流程，截图写入 `output/web-landscape/`。Playwright 仅用于开发测试。
+
+三端规则测试都读取 `shared/session-scenarios.json`，其中包含模拟时间、层级、端点推断、后台暂停与结算。共享检查还会验证三端关卡和马匹模型的字节一致性。独立的 `client-checks.yml` 在相关拉取请求或手动触发时执行 Web 和 iOS 检查。原 Android 签名发布流程保持单独运行。
+
+使用专用模拟器执行 `ANDROID_SERIAL=emulator-5554 bash tools/verify-android-emulator.sh`，按实际端口替换编号。设备测试会清理测试应用的进度、成绩和偏好。验证签名包可在仓库根目录运行 `python3 tools/verify-release-apk.py native/android/app/build/outputs/apk/release/app-release.apk`。
 
 ## 数据
 
@@ -66,4 +83,4 @@ npm start
 
 ## 第三方素材
 
-- 3D 马：Quaternius《Ultimate Animated Animal Pack》中的 Horse，[CC0](https://quaternius.com/packs/ultimateanimatedanimals.html)。`native/android/tools/bake_horse.py` 把它的 `Gallop` 和 `Gallop_Jump` 动画逐帧烘焙成 `res/raw/horse_quaternius.bin`：`python3 -I native/android/tools/bake_horse.py Horse.gltf native/android/app/src/main/res/raw/horse_quaternius.bin`。
+- 3D 马：Quaternius《Ultimate Animated Animal Pack》中的 Horse，[CC0](https://quaternius.com/packs/ultimateanimatedanimals.html)。`native/android/tools/bake_horse.py` 把它的 `Gallop` 和 `Gallop_Jump` 动画逐帧烘焙成 `res/raw/horse_quaternius.bin`。重新生成后同步到 `public/assets/web/horse.bin` 和 `native/ios/RacingClub/Resources/horse.bin`。烘焙命令为 `python3 -I native/android/tools/bake_horse.py Horse.gltf native/android/app/src/main/res/raw/horse_quaternius.bin`。

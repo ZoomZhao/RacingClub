@@ -19,6 +19,23 @@ class Scene3DTest {
         assertTrue(b.left>=-.5f&&b.top>=-.5f&&b.right<=1200.5f&&b.bottom<=800.5f)
         assertTrue(camera.pixelsPerUnit(V3(2.85f,0f,4.3f))>camera.pixelsPerUnit(V3(2.85f,0f,.35f)))
     }
+    @Test fun jumpPlaysForwardsAndPeaksAtTheRailInBothDirections() {
+        val h=Harness();val s=h.s
+        s.start(h.level(65));s.placed=s.level.solution
+        assertTrue(s.beginRunIfSolved())
+        val route=s.activeRoute
+        val directions=mutableSetOf<Boolean>()
+        for(step in route.filter{it.jump!=null}){
+            s.activeRoute=listOf(step)
+            val road=s.rules.road(step);val forward=step.from==road.from
+            directions+=forward
+            val center=if(forward)road.jumpAt!! else 1-road.jumpAt!!
+            assertTrue(horsePose(s,center-.05f)!!.jumpPhase!!<.5f)
+            assertEquals(1f,horsePose(s,center)!!.jump,1e-5f)
+            assertTrue(horsePose(s,center+.05f)!!.jumpPhase!!>.5f)
+        }
+        assertEquals(2,directions.size)
+    }
     @Test fun bakedHorseGallopsOnTheGroundAndClearsARail() {
         val model=HorseModel.parse(java.io.File("src/main/res/raw/horse_quaternius.bin").readBytes())
         assertTrue("A full low-poly mesh, not a handful of boxes",model.triangleCount>1500)

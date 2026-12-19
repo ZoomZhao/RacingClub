@@ -4,6 +4,14 @@ import fs from 'node:fs';
 import {matchReferenceSequence} from '../tools/analyze-reference-routes.mjs';
 const read=p=>JSON.parse(fs.readFileSync(new URL('../'+p,import.meta.url),'utf8'));
 const data=read('shared/game-data.json'),catalog=read('references/level-catalog.json'),topology=read('references/piece-topology.json');
+test('three clients share the same baked horse model and animation frames',()=>{
+ const bytes=path=>fs.readFileSync(new URL('../'+path,import.meta.url));
+ const horse=bytes('public/assets/web/horse.bin');
+ assert.equal(horse.toString('ascii',0,4),'HRS1');
+ assert.ok(horse.includes('Gallop_Jump'));
+ assert.ok(horse.equals(bytes('native/android/app/src/main/res/raw/horse_quaternius.bin')));
+ assert.ok(horse.equals(bytes('native/ios/RacingClub/Resources/horse.bin')));
+});
 test('80 native levels retain every instruction, endpoint mode, and unique physical tile',()=>{
  assert.equal(data.schemaVersion,2);assert.equal(data.levels.length,80);assert.equal(data.pieces.length,10);
  for(const [i,l]of data.levels.entries()){

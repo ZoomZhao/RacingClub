@@ -33,6 +33,124 @@
         { "op": "choose-finish", "letter": "" }
       ],
       "expect": { "moves": 0, "hints": 0, "start": "", "finish": "" }
+    },
+    {
+      "id": "rotate-in-tray-before-first-placement",
+      "level": 3,
+      "actions": [
+        { "op": "select", "id": 1 },
+        { "op": "rotate", "turns": -1 },
+        { "op": "place", "x": 1, "y": 1 }
+      ],
+      "expect": { "rotation": 3, "moves": 1, "placed": 1, "hints": 0, "inProgress": true }
+    },
+    {
+      "id": "undo-board-rotation-preserves-placement",
+      "level": 3,
+      "actions": [
+        { "op": "select", "id": 5 },
+        { "op": "place", "x": 1, "y": 1 },
+        { "op": "rotate", "turns": 1 },
+        { "op": "undo" }
+      ],
+      "expect": { "rotation": 0, "moves": 1, "placed": 1, "running": false, "scores": 0 }
+    },
+    {
+      "id": "endpoint-only-progress-can-resume",
+      "level": 65,
+      "actions": [
+        { "op": "choose-start", "letter": "A" },
+        { "op": "check-run" }
+      ],
+      "expect": { "start": "A", "finish": "", "placed": 0, "moves": 1, "inProgress": true, "running": false }
+    },
+    {
+      "id": "same-gate-inference-scores-once",
+      "level": 65,
+      "fixture": "solution-pieces",
+      "actions": [
+        { "op": "check-run" },
+        { "op": "check-run" },
+        { "op": "finish-run" },
+        { "op": "finish-run" }
+      ],
+      "expect": { "start": "A", "finish": "A", "hints": 0, "moves": 0, "millis": 250, "running": false, "solved": true, "scores": 1 }
+    },
+    {
+      "id": "conflicting-start-prevents-run",
+      "level": 70,
+      "fixture": "solution-pieces",
+      "actions": [
+        { "op": "choose-start", "letter": "A" },
+        { "op": "check-run" }
+      ],
+      "expect": { "start": "A", "finish": "", "running": false, "scores": 0, "solved": false }
+    },
+    {
+      "id": "correct-start-inferring-the-finish-is-free",
+      "level": 70,
+      "fixture": "solution-pieces",
+      "actions": [
+        { "op": "choose-start", "letter": "B" },
+        { "op": "check-run" }
+      ],
+      "expect": { "start": "B", "finish": "A", "moves": 1, "hints": 0, "running": true, "scores": 1 }
+    },
+    {
+      "id": "eighteen-crossings-with-eight-pieces",
+      "level": 76,
+      "fixture": "solution-pieces",
+      "actions": [{ "op": "check-run" }],
+      "expect": { "start": "C", "finish": "C", "placed": 8, "running": true, "scores": 1 }
+    },
+    {
+      "id": "clear-after-final-level-keeps-scores",
+      "level": 80,
+      "fixture": "solution-pieces",
+      "actions": [
+        { "op": "check-run" },
+        { "op": "finish-run" },
+        { "op": "clear-progress" }
+      ],
+      "expect": { "solved": false, "scores": 1, "inProgress": false }
+    },
+    {
+      "id": "stack-order-survives-undo",
+      "level": 3,
+      "actions": [
+        { "op": "select", "id": 1 },
+        { "op": "place", "x": 2, "y": 1 },
+        { "op": "select", "id": 5 },
+        { "op": "place", "x": 2, "y": 1 },
+        { "op": "select", "id": 1 },
+        { "op": "rotate", "turns": 1 },
+        { "op": "undo" },
+        { "op": "check-run" }
+      ],
+      "expect": {
+        "board": [{ "id": 5, "x": 2, "y": 1, "r": 0 }, { "id": 1, "x": 2, "y": 1, "r": 0 }],
+        "moves": 2, "rotation": 0, "running": false, "scores": 0
+      }
+    },
+    {
+      "id": "solved-board-waits-in-background",
+      "level": 65,
+      "fixture": "solution-pieces",
+      "actions": [
+        { "op": "advance", "ms": 100 },
+        { "op": "pause" },
+        { "op": "advance", "ms": 2000 },
+        { "op": "check-run" }
+      ],
+      "expect": { "millis": 100, "running": false, "solved": false, "scores": 0 }
+    },
+    {
+      "id": "ambiguous-open-route-waits-for-a-gate",
+      "level": 1,
+      "openEndpoints": true,
+      "fixture": "solution-pieces",
+      "actions": [{ "op": "check-run" }],
+      "expect": { "start": "", "finish": "", "running": false, "scores": 0, "endpointPairs": 2 }
     }
   ]
 }

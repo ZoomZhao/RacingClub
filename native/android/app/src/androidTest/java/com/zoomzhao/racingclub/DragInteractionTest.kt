@@ -23,7 +23,7 @@ class DragInteractionTest {
     private val ins=InstrumentationRegistry.getInstrumentation()
     private val device=UiDevice.getInstance(ins)
     @Before fun cleanSession() {
-        ins.targetContext.getSharedPreferences("progress-v1",0).edit().clear().commit()
+        cleanTestProgress(ins.targetContext)
         ins.targetContext.getSharedPreferences("leaderboard-v1",0).edit().clear().commit()
     }
     private var down=0L
@@ -93,13 +93,14 @@ class DragInteractionTest {
         assertFalse("Dock never covers the board: $bar vs $b",Rect.intersects(b,bar))
         assertTrue("Dock sits under the board",bar.top>=b.bottom-2)
         val controls=listOf("逆时针旋转90度","顺时针旋转90度","移回").map{node(it).visibleBounds}
-        for(r in controls){assertTrue(bar.contains(r.centerX(),r.centerY()));assertTrue(r.width()>=110&&r.height()>=110&&r.bottom<=device.displayHeight)}
+        val minTarget=36*ins.targetContext.resources.displayMetrics.density
+        for(r in controls){assertTrue(bar.contains(r.centerX(),r.centerY()));assertTrue(r.width()>=minTarget&&r.height()>=minTarget&&r.bottom<=device.displayHeight)}
         assertEquals(controls.map{it.centerX()}.sorted(),controls.map{it.centerX()})
     }
     @Test fun trayAndBoardDragPreviewStacksUndoAndCancel() {
         Configurator.getInstance().waitForIdleTimeout=100
         val dir=File(ins.targetContext.getExternalFilesDir(null),"validation").apply{mkdirs()}
-        ins.targetContext.getSharedPreferences("progress-v1",0).edit().clear().commit()
+        cleanTestProgress(ins.targetContext)
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
             lateinit var s:GameState
             scenario.onActivity{a->s=GameState(a,loadRules(a),LocalLeaderboard(a));s.start(s.rules.levels[2]);a.setContent{MaterialTheme(typography=ClubTypography){RacingApp(s)}}}
@@ -158,7 +159,7 @@ class DragInteractionTest {
     }
     @Test fun secondRowSelectionAndTenTileCapacityKeepControlsReachable() {
         Configurator.getInstance().waitForIdleTimeout=100
-        ins.targetContext.getSharedPreferences("progress-v1",0).edit().clear().commit()
+        cleanTestProgress(ins.targetContext)
         val dir=File(ins.targetContext.getExternalFilesDir(null),"validation").apply{mkdirs()}
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
             lateinit var s:GameState
@@ -181,7 +182,7 @@ class DragInteractionTest {
             scenario.onActivity{assertTrue("Board rotation survives tray relocation",s.placed.contains(Placement(8,3,0,3)))}
             // A presentation fixture verifies capacity for all ten without changing the 80 real levels.
             scenario.onActivity{s.level=s.level.copy(sequence=(1..10).toList())}
-            for(id in 1..10){val b=node("拼板 $id").visibleBounds;assertTrue(b.width()>0&&b.height()>=68&&b.bottom<device.displayHeight)}
+            for(id in 1..10){val b=node("拼板 $id").visibleBounds;assertTrue(b.width()>0&&b.height()>=24*ins.targetContext.resources.displayMetrics.density&&b.bottom<=device.displayHeight)}
             assertFalse("No all-pieces feature",device.hasObject(By.desc("全部 10 块")))
             assertTrue(device.takeScreenshot(File(dir,"60-ten-tile-capacity.png")))
         }
@@ -189,7 +190,7 @@ class DragInteractionTest {
 
     @Test fun coveredPiecesCanBeRaisedAndDenseEdgeRotationsAlwaysSucceed() {
         Configurator.getInstance().waitForIdleTimeout=100
-        ins.targetContext.getSharedPreferences("progress-v1",0).edit().clear().commit()
+        cleanTestProgress(ins.targetContext)
         val dir=File(ins.targetContext.getExternalFilesDir(null),"validation").apply{mkdirs()}
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
             lateinit var s:GameState
@@ -242,7 +243,13 @@ class DragInteractionTest {
 
     @Test fun rotationNeverDropsTheSelectedTileAcrossEveryAnchorAndDirection() {
         ActivityScenario.launch(MainActivity::class.java).use{scenario->scenario.onActivity{a->
-            val s=GameState(a,loadRules(a),LocalLeaderboard(a));s.start(s.rules.levels[75])
+            val memory=object:ProgressStore {
+                override fun load(level:Int):SavedProgress?=null
+                override fun save(level:Int,progress:SavedProgress) {}
+                override fun completed(level:Int)=false
+                override fun markCompleted(level:Int) {}
+            }
+            val s=GameState(loadRules(a),LocalLeaderboard(a),memory,nowMillis=SystemClock::elapsedRealtime);s.start(s.rules.levels[75])
             val below=(1..9).map{Placement(it,0,0,0)}
             for(r in 0..3){val(w,h)=s.rules.dimensions(r)
                 for(x in 0..5-w)for(y in 0..4-h)for(turn in listOf(-1,1)){

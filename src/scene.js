@@ -731,12 +731,17 @@ export function renderBoard(canvas, camera, dpr, state, textures, fence, ghost) 
   painter.reset();
   painter.board(state, textures, fence, ghost);
 }
-export function renderOverlay(canvas, camera, dpr, state, textures, horse, drag) {
+export function renderOverlay(canvas, camera, dpr, state, textures, horse, drag, preview) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   const painter = new Painter(camera, ctx, dpr);
   painter.reset();
+  if (preview) {
+    const placed = [...state.placed, preview];
+    const height = stackLevels(state.rules, placed).get(preview.id) * TILE;
+    painter.tile(state.rules, preview, preview.x + .35, preview.y + .35, height, textures, true, .55);
+  }
   if (drag) painter.dragPreview(state, drag.piece, drag.frame, drag.grab, textures, drag.problem);
   if (state.running) {
     painter.runEffects(state.rules, state.activeRoute, state.runProgress);

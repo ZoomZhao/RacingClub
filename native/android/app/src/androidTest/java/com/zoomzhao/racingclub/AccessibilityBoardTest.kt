@@ -37,7 +37,7 @@ class AccessibilityBoardTest {
     /** Runs on the perspective board, so its projected semantics nodes are covered too. */
     @Test fun boardTilesExposeSelectionAndActionsWithoutBlockingTouch() {
         Configurator.getInstance().waitForIdleTimeout=100
-        ins.targetContext.getSharedPreferences("progress-v1",0).edit().clear().commit()
+        cleanTestProgress(ins.targetContext)
         val dir=File(ins.targetContext.getExternalFilesDir(null),"validation").apply{mkdirs()}
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
             lateinit var s:GameState

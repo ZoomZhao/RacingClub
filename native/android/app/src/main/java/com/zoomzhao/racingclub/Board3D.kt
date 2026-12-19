@@ -45,9 +45,9 @@ internal fun horsePose(s:GameState,progress:Float):HorsePose? {
     val before=onRoute(cursor-.025f);val after=onRoute(cursor+.025f)
     val length=hypot(after.x-before.x,after.y-before.y).coerceAtLeast(.0001f)
     val direction=Point((after.x-before.x)/length,(after.y-before.y)/length)
-    val road=s.rules.road(step);val along=if(step.from==road.from)cursor%1 else 1-cursor%1
-    val jump=if(step.jump!=null)sin(PI.toFloat()*max(0f,1-abs(along-(road.jumpAt?:.5f))*8))else 0f
-    val fromRail=along-(road.jumpAt?:.5f)
+    val road=s.rules.road(step);val rail=road.jumpAt?:.5f
+    val fromRail=cursor%1 - (if(step.from==road.from)rail else 1-rail)
+    val jump=if(step.jump!=null)cos(PI.toFloat()*.5f*min(1f,abs(fromRail)*8)).coerceAtLeast(0f)else 0f
     val jumpPhase=if(step.jump!=null&&abs(fromRail)<JumpWindow)(fromRail+JumpWindow)/(2*JumpWindow)else null
     return HorsePose(raw,direction,jump,horseHeading(direction.x,direction.y),(cursor*3f)%1f,jumpPhase)
 }
@@ -122,7 +122,7 @@ internal object BoardProbe {@Volatile var frameToRoot:((Float,Float)->Offset)?=n
 
 /** Perspective board. Static scene and moving overlay are separate layers, so a finger
  * move redraws only the lifted tile and its landing preview. */
-@Composable internal fun NativeBoard3D(s:GameState,progress:Float,modifier:Modifier,drag:BoardDrag,topInset:Dp=0.dp) {
+@Composable internal fun NativeBoard3D(s:GameState,modifier:Modifier,drag:BoardDrag,topInset:Dp=0.dp) {
     val art=gameArt()
     val horse=LocalResources.current.let{resources->remember(resources){HorseRenderer(HorseModel.get(resources))}}
     val textures=remember(s.rules,art){sceneTextures(s.rules,art.materials)}
@@ -157,14 +157,12 @@ internal object BoardProbe {@Volatile var frameToRoot:((Float,Float)->Offset)?=n
                 }
             }
             if(s.running){
+                val progress=s.runProgress
                 painter.paintRunEffects(s.rules,s.activeRoute,progress)
                 horsePose(s,progress)?.let{pose->horse.paint(painter,pose)}
             }
         }
-        horsePose(s,progress)?.let{pose->
-            val foot=camera.project(V3(pose.at.x+.35f,TileThickness,pose.at.y+.35f))
-            Box(Modifier.offset{IntOffset((foot.x-20).roundToInt(),(foot.y-40).roundToInt())}.size(14.dp).semantics{contentDescription="马儿";stateDescription="朝向${pose.heading.label}，跑动中"})
-        }
+        if(s.running)HorseAccessibility(s,camera)
         // Entry hit targets sit on the upright A–F signs.
         s.rules.gates.forEach{(name,pt)->
             val c=signCenter(pt);val center=camera.project(V3(c.x,SignBottom,c.y)+camera.billboardUp*((SignTop-SignBottom)/2))
@@ -190,6 +188,14 @@ internal object BoardProbe {@Volatile var frameToRoot:((Float,Float)->Offset)?=n
             }
         }
     }
+}
+
+@Composable private fun HorseAccessibility(s:GameState,camera:BoardCamera) {
+    val pose=horsePose(s,s.runProgress)?:return
+    val foot=camera.project(V3(pose.at.x+.35f,TileThickness,pose.at.y+.35f))
+    Box(Modifier.offset{IntOffset((foot.x-20).roundToInt(),(foot.y-40).roundToInt())}.size(14.dp).semantics{
+        contentDescription="马儿";stateDescription="朝向${pose.heading.label}，跑动中"
+    })
 }
 
 internal fun pieceActions(s:GameState,id:Int)=turnActions(s.turnMode).map{action->

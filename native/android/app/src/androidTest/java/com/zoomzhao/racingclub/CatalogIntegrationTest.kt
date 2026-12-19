@@ -72,18 +72,20 @@ class CatalogIntegrationTest {
  }
  @Test fun nativeChapterNavigationTrayAndPlayerSelectedEndpoints() {
   Configurator.getInstance().waitForIdleTimeout=100
-  context.getSharedPreferences("progress-v1",0).edit().clear().commit()
+  cleanTestProgress(context)
   context.getSharedPreferences("leaderboard-v1",0).edit().clear().commit()
   ActivityScenario.launch(MainActivity::class.java).use{scenario->
-   find(By.text("马术训练场"));expectState("进入挑战 01","未开始");assertFalse("Home must not show help",device.hasObject(By.desc("玩法")));capture("20-catalog-home")
+   find(By.text("马术训练场"));expectState("进入挑战 01","未开始，推荐挑战");find(By.desc("玩法"));capture("20-catalog-home")
    val brand=find(By.text("♞ RacingClub")).visibleBounds
    val title=find(By.text("马术训练场")).visibleBounds
-   assertTrue("Right list should share the brand header row",kotlin.math.abs(brand.centerY()-title.centerY())<12&&title.left>brand.right)
+   assertTrue("Training list sits beside the home hero",title.left>brand.right)
    for(d in loadRules(context).difficulties){
     tap("难度 ${d.label} ${d.originalLabel}")
     find(By.textContains(d.originalLabel))
-    val cards=(d.firstLevel..d.lastLevel).map{id->find(By.desc("进入挑战 ${id.toString().padStart(2,'0')}" )).visibleBounds}
-    assertTrue("All sixteen plaques must be fully visible",cards.minOf{it.height()}>=140&&cards.maxOf{it.height()}-cards.minOf{it.height()}<=3)
+    find(By.desc("进入挑战 ${d.firstLevel.toString().padStart(2,'0')}"))
+    val visible=device.findObjects(By.descStartsWith("进入挑战 ")).associate{it.contentDescription to it.visibleBounds}
+    val cards=(d.firstLevel..d.lastLevel).map{id->visible.getValue("进入挑战 ${id.toString().padStart(2,'0')}")}
+    assertTrue("All sixteen plaques must be visible and uniform",cards.all{it.width()>0&&it.height()>0&&it.bottom<=device.displayHeight}&&cards.maxOf{it.height()}-cards.minOf{it.height()}<=3)
     capture("50-difficulty-${d.id}")
     tap("进入挑战 ${d.firstLevel.toString().padStart(2,'0')}")
     find(By.desc("难度：${d.label} ${d.originalLabel}"));find(By.desc("玩法"))
@@ -120,8 +122,8 @@ class CatalogIntegrationTest {
    choose("选择终点","D")
    // Recreation (night mode, font or display size, locale, window size) keeps the player in the level.
    scenario.recreate();find(By.text("挑战 65"));find(By.text("起点 C"));find(By.text("终点 D"));assertTrue(nodeState("棋盘").contains("号"));capture("29-level65-recreated")
-   tap("返回");expectState("进入挑战 65","进行中");expectState("进入挑战 80","已完成");capture("52-list-progress")
-   scenario.recreate();find(By.text("马术训练场"));expectState("进入挑战 65","进行中");tap("进入挑战 65")
+   tap("返回");expectState("进入挑战 65","进行中，推荐挑战");expectState("进入挑战 80","已完成");capture("52-list-progress")
+   scenario.recreate();find(By.text("马术训练场"));expectState("进入挑战 65","进行中，推荐挑战");tap("进入挑战 65")
    find(By.text("起点 C"));find(By.text("终点 D"));assertTrue(nodeState("棋盘").contains("号"));capture("29-level65-restored")
   }
  }

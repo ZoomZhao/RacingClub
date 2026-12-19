@@ -3,6 +3,12 @@ package com.zoomzhao.racingclub
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsOwner
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.core.view.allViews
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,13 +31,13 @@ class EmulatorFlowTest {
     private val events=JSONArray()
     private var recording:Thread?=null
     private var recordingFile:File?=null
-    private var observedHorse:AccessibilityNodeInfo?=null
-    private var observedTimer:AccessibilityNodeInfo?=null
+    private lateinit var semantics:SemanticsOwner
+    private val timePattern=Regex("""[0-9]{2}:[0-9]{2}\.[0-9]{2}""")
 
     @Before fun prepare() {
         Configurator.getInstance().waitForIdleTimeout=100
         dir.mkdirs()
-        context.getSharedPreferences("progress-v1",0).edit().clear().commit()
+        cleanTestProgress(context)
         context.getSharedPreferences("leaderboard-v1",0).edit().clear().commit()
     }
     private fun capture(name:String) {
@@ -43,8 +49,8 @@ class EmulatorFlowTest {
         // API 35 may retain old Compose text nodes even after the rendered frame changes.
         if(android.os.Build.VERSION.SDK_INT>=33)instrumentation.uiAutomation.clearCache()
     }
-    private fun find(selector:BySelector):UiObject2 {
-        val deadline=SystemClock.uptimeMillis()+7000
+    private fun find(selector:BySelector,timeoutMillis:Long=7000):UiObject2 {
+        val deadline=SystemClock.uptimeMillis()+timeoutMillis
         while(SystemClock.uptimeMillis()<deadline) {
             freshAccessibility()
             device.findObject(selector)?.let{return it}
@@ -121,8 +127,11 @@ class EmulatorFlowTest {
         }
     }
     @Test fun manualSelectionRotationAndBothAutoCompletions() {
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             start03()
+            scenario.onActivity { activity ->
+                semantics=activity.window.decorView.allViews.filterIsInstance<ViewRootForTest>().first().semanticsOwner
+            }
             tap("拼板 5");tap("拼板 1")
             cell(1,1);tap("逆时针旋转90度")
             expectBoard("1号，第2行第2列，270度")
@@ -136,7 +145,8 @@ class EmulatorFlowTest {
             assertTrue("Piece actions sit in the dock under the board",actions.top>=board.bottom-2&&actions.left<board.centerX())
             val removal=find(By.desc("移回")).visibleBounds
             assertTrue("Removal follows same board action group: $actions, $removal",actions.contains(removal.centerX(),removal.centerY()))
-            for(r in listOf(left,right)){assertTrue("Comfortable rotation target",r.width()>=110&&r.height()>=110);assertTrue(r.right<=device.displayWidth)}
+            val minTarget=36*context.resources.displayMetrics.density
+            for(r in listOf(left,right)){assertTrue("Comfortable rotation target",r.width()>=minTarget&&r.height()>=minTarget);assertTrue(r.right<=device.displayWidth)}
             capture("04-native-selected-90")
 
             // Tapping the selected tile again turns it a quarter, like the dock's clockwise button.
@@ -162,8 +172,8 @@ class EmulatorFlowTest {
             text("查看本关排行榜").click();text("独立完成");capture("10-native-ranking03");text("知道了").click()
 
             text("挑战下一关").click();text("挑战 04")
-            val rack=listOf(2,1,5,3).map{find(By.desc("拼板 $it")).visibleBounds.centerX()}
-            assertEquals(rack.sorted(),rack)
+            val rack=listOf(2,1,5,3).map{find(By.desc("拼板 $it")).visibleBounds}
+            assertEquals(rack.sortedWith(compareBy({it.top},{it.left})),rack)
             repeat(3){tap("提示")}
             beginRecording("challenge-04")
             tap("提示");observeRun("11-course04",4)
@@ -172,38 +182,40 @@ class EmulatorFlowTest {
             File(dir,"flow-report.json").writeText(JSONObject().put("passed",true).put("events",events).toString(2))
         }
     }
-    private fun observeRunNodes() {
-        freshAccessibility()
-        fun observe(node:AccessibilityNodeInfo?) {
-            if(node==null)return
-            if(node.contentDescription?.toString()=="马儿")observedHorse=node
-            if(node.text?.toString()?.matches(Regex("[0-9]{2}:[0-9]{2}\\.[0-9]{2}"))==true)observedTimer=node
-            for(i in 0 until node.childCount)observe(node.getChild(i))
+    private data class Frame(val timer:String,val horse:Rect?,val heading:String) {
+        val running get()=horse!=null&&heading.contains("跑动中")
+    }
+    // Read the two rendered Compose semantics nodes in a single UI-thread snapshot.
+    // A cross-process accessibility walk can span several frames while screenrecord runs.
+    private fun sample():Frame {
+        var timer=""
+        var horse:Rect?=null
+        var heading=""
+        fun read(node:SemanticsNode) {
+            if(horse!=null&&timer.isNotEmpty())return
+            val config=node.config
+            if(config.getOrNull(SemanticsProperties.ContentDescription)?.contains("马儿")==true) {
+                val b=node.boundsInWindow
+                horse=Rect(b.left.toInt(),b.top.toInt(),b.right.toInt(),b.bottom.toInt())
+                heading=config.getOrNull(SemanticsProperties.StateDescription).orEmpty()
+            }
+            config.getOrNull(SemanticsProperties.Text)?.firstOrNull{timePattern.matches(it.text)}?.let{timer=it.text}
+            node.children.forEach(::read)
         }
-        observe(instrumentation.uiAutomation.rootInActiveWindow)
+        instrumentation.runOnMainSync { read(semantics.unmergedRootSemanticsNode) }
+        return Frame(timer,horse,heading)
     }
     private fun beginRecording(name:String) {
-        observedHorse=null
-        observeRunNodes()
-        assertNull("The horse is hidden while editing",observedHorse)
-        requireNotNull(observedTimer)
+        val editing=sample()
+        assertNull("The horse is hidden while editing",editing.horse)
+        assertTrue("The timer is visible while editing",editing.timer.isNotEmpty())
         val file=File(dir,"$name.mp4")
         recordingFile=file
         recording=Thread({device.executeShellCommand("screenrecord --time-limit 14 --size 1280x720 --bit-rate 4000000 ${file.absolutePath}")},"native-screenrecord").apply{isDaemon=true;start()}
         SystemClock.sleep(250)
     }
     private fun observeRun(prefix:String,count:Int) {
-        // Retain native node handles before animation. Refreshing these two nodes
-        // avoids UI Automator's idle wait and a full accessibility-tree traversal.
-        data class Frame(val timer:String,val horse:Rect?,val running:Boolean,val heading:String)
-        fun sample():Frame {
-            if(observedHorse?.refresh()!=true)observeRunNodes()
-            val alive=observedHorse?.refresh()==true&&observedTimer?.refresh()==true
-            val horse=if(alive)Rect().also{observedHorse!!.getBoundsInScreen(it)}else null
-            val heading=observedHorse?.stateDescription?.toString().orEmpty()
-            return Frame(observedTimer?.text?.toString().orEmpty(),horse,alive&&heading.contains("跑动中"),heading)
-        }
-        var first=sample();val deadline=SystemClock.uptimeMillis()+2500
+        var first=sample();val deadline=SystemClock.uptimeMillis()+5000
         while(!first.running&&SystemClock.uptimeMillis()<deadline){SystemClock.sleep(50);first=sample()}
         assertTrue("Automatic route animation must start: $first",first.running)
         val frozen=first.timer
@@ -211,19 +223,26 @@ class EmulatorFlowTest {
         val positions=mutableListOf<Rect>()
         val headings=mutableListOf<String>()
         val images=mutableListOf<android.graphics.Bitmap>()
-        repeat(3){i->
-            val frame=if(i==0)first else sample()
-            assertTrue("Horse must still be running",frame.running)
-            positions+=requireNotNull(frame.horse)
-            headings+=frame.heading
-            assertEquals("Timer must stop during animation",frozen,frame.timer)
-            images+=requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-            if(i<2)SystemClock.sleep(600)
+        val sampleEnd=SystemClock.uptimeMillis()+7000
+        var frame=first
+        while(SystemClock.uptimeMillis()<sampleEnd){
+            val bounds=frame.horse
+            if(frame.running && bounds!=null && bounds!=positions.lastOrNull()){
+                assertEquals("Timer must stop during animation",frozen,frame.timer)
+                positions+=bounds
+                headings+=frame.heading
+                if(images.size<3)images+=requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+                if(images.size==3 && (count!=3 || headings.distinct().size>=2))break
+            }
+            SystemClock.sleep(65)
+            frame=sample()
         }
         assertTrue("Horse must move along board: $positions",positions.map{it.centerX() to it.centerY()}.distinct().size>=3)
         assertTrue("Directional view must be exposed",headings.all{it.startsWith("朝向")})
         if(count==3)assertTrue("Horse must change its view while turning: $headings",headings.distinct().size>=2)
-        text("漂亮，顺利通关！")
+        // Software rendering with screenrecord can take longer than the usual
+        // selector timeout because a single frame advances at most 100 ms.
+        find(By.text("漂亮，顺利通关！"),timeoutMillis=20000)
         device.executeShellCommand("pkill -2 screenrecord")
         recording?.join(2000)
         assertTrue("Native screen recording must be saved",recordingFile?.let{it.isFile&&it.length()>1000}==true)

@@ -12,6 +12,11 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +52,19 @@ internal val Green=Color(0xff254c3b);internal val Paper=Color(0xfff8f5ed);intern
 private fun nativeColor(s:String)=Color(android.graphics.Color.parseColor(s))
 private fun readable(s:String,vararg on:Long)=Color(readableInk(android.graphics.Color.parseColor(s).toLong() and 0xffffffffL,*on))
 private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/10)
+private val LocalReducedMotion=staticCompositionLocalOf { false }
+
+@Composable private fun systemReducedMotion():Boolean {
+    val resolver=LocalContext.current.contentResolver
+    fun disabled()=Settings.Global.getFloat(resolver,Settings.Global.ANIMATOR_DURATION_SCALE,1f)==0f
+    var reduced by remember(resolver){mutableStateOf(disabled())}
+    DisposableEffect(resolver) {
+        val observer=object:ContentObserver(Handler(Looper.getMainLooper())){override fun onChange(selfChange:Boolean){reduced=disabled()}}
+        resolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),false,observer)
+        onDispose{resolver.unregisterContentObserver(observer)}
+    }
+    return reduced
+}
 
 @Composable private fun DifficultyBadge(d:Difficulty) {
     val tint=readable(d.color,PaperFace)
@@ -143,7 +161,7 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
 }
 @Composable internal fun CourseSequence(s:GameState,l:Level,modifier:Modifier=Modifier,crossed:Int=0,pulse:Float=0f) {
     BoxWithConstraints(modifier.clubWell(12.dp).padding(horizontal=9.dp,vertical=9.dp).semantics{contentDescription="障碍顺序";stateDescription="${s.startGate.ifEmpty{"?"}} → ${l.sequence.joinToString(" → ")} → ${s.finishGate.ifEmpty{"?"}}"}) {
-        val rows=courseRows(l.sequence.size+2,maxWidth.value,1f)
+        val rows=courseRows(l.sequence.size+2,maxWidth.value,LocalDensity.current.fontScale)
         val diameter=min(24f,(maxWidth.value-8f-(rows.maxOf{it.size}-1)*8f)/rows.maxOf{it.size}).dp
         val rowWidth=(diameter.value*rows.maxOf{it.size}+8f*(rows.maxOf{it.size}-1)).dp
         Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
@@ -175,26 +193,37 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
 @Composable fun RacingApp(s:GameState) {
     val drag=remember(s.level.id,s.screen){BoardDrag()}
     val art=gameArt()
+    val systemMotion=systemReducedMotion()
+    val reducedMotion=s.reduceMotion||systemMotion
     // A solved board starts the run after a short settle; every guard is re-checked then.
     LaunchedEffect(s.level.id,s.placed,s.screen,s.dialog,s.chosenStart,s.chosenFinish,s.foreground,drag.busy) {
-        if(s.canAutoRun()&&!drag.busy&&s.trace()!=null){delay(250);s.beginRunIfSolved()}
+        if(s.canAutoRun()&&!drag.busy&&s.trace()!=null){delay(250);if(!drag.busy)s.beginRunIfSolved()}
     }
     // The run follows the session: it halts in the background and resumes after recreation.
-    LaunchedEffect(s.running,s.foreground) {
+    LaunchedEffect(s.running,s.foreground,reducedMotion) {
         if(!s.running||!s.foreground)return@LaunchedEffect
-        val from=s.runProgress.coerceIn(0f,1f)
-        Animatable(from).animateTo(1f,tween(((1f-from)*s.activeRoute.size*1350).roundToInt(),easing=LinearEasing)){s.runProgress=value}
+        if(reducedMotion){s.runProgress=1f;s.finishRun();return@LaunchedEffect}
+        val duration=s.activeRoute.size.coerceAtLeast(1)*1350f
+        // Limit long frame gaps so a slow device still shows each crossing.
+        var previous=withFrameMillis{it}
+        while(s.running && s.foreground && s.runProgress<1f){
+            val now=withFrameMillis{it}
+            if(!s.running || !s.foreground)return@LaunchedEffect
+            s.runProgress=(s.runProgress+(now-previous).coerceIn(0,100)/duration).coerceAtMost(1f)
+            previous=now
+        }
+        if(!s.foreground)return@LaunchedEffect
         s.finishRun()
     }
     BackHandler(s.screen!="home") { s.home() }
-    MaterialTheme(colorScheme=ClubColors,typography=MaterialTheme.typography) {
-    CompositionLocalProvider(LocalGameArt provides art) {
+    MaterialTheme(colorScheme=ClubColors,typography=ClubTypography) {
+    CompositionLocalProvider(LocalGameArt provides art,LocalReducedMotion provides reducedMotion) {
     Surface(color=Paper,modifier=Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
         Image(painterResource(R.drawable.arena_backdrop),null,Modifier.fillMaxSize(),contentScale=ContentScale.FillBounds)
         // A cream wash keeps the meadow as atmosphere, so the board and panels lead.
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Paper.copy(alpha=.80f),Paper.copy(alpha=.66f),Paper.copy(alpha=.80f)))))
-        val margin=if(s.screen=="home")maxWidth*.05f else 14.dp
+        val margin=if(s.screen=="home")12.dp else 14.dp
         val materials=boardMaterials()
         Column(Modifier.safeDrawingPadding().padding(horizontal=margin,vertical=8.dp)) {
             when(s.screen) {
@@ -244,22 +273,20 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
     val levels=s.rules.levels.filter{it.difficultyId==difficulty.id}
     val solved=s.rules.levels.count{s.solved(it.id)};val solvedHere=levels.count{s.solved(it.id)}
     val hue=nativeColor(difficulty.color)
-    Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        HomeHero(s,Modifier.weight(.29f).fillMaxHeight())
+        Column(Modifier.weight(.71f).fillMaxHeight().clubPanel().padding(horizontal=10.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth().height(36.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text("♞ RacingClub",fontSize=(20f/fontScale.coerceAtLeast(1f)).sp,color=Green,fontWeight=FontWeight.Bold,fontFamily=FontFamily.Serif,maxLines=1)
-            Box(Modifier.padding(horizontal=12.dp).size(1.dp,18.dp).background(Line))
-            Text("马术训练场",fontSize=18.sp,color=Green,fontWeight=FontWeight.Bold,maxLines=1)
+            Text("马术训练场",fontSize=17.sp,color=Green,fontWeight=FontWeight.Bold,maxLines=1)
             Spacer(Modifier.weight(1f))
             Row(Modifier.height(32.dp).background(Panel,RoundedCornerShape(50)).border(1.dp,Line,RoundedCornerShape(50)).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.EmojiEvents,null,Modifier.size(15.dp),tint=Accent)
                 Text("$solved / 80 已完成",fontSize=if(fontScale>1.15f)11.sp else 12.sp,maxLines=1,color=Green,fontWeight=FontWeight.Bold)
                 ProgressTrack(solved/80f,Green,Modifier.width(56.dp))
             }
-            Spacer(Modifier.width(10.dp));Action(Icons.Default.Settings,"设置",slot=36.dp){s.showDialog("settings")}
+            Spacer(Modifier.width(6.dp));Action(Icons.Default.HelpOutline,"玩法",slot=36.dp){s.showDialog("help")}
+            Spacer(Modifier.width(6.dp));Action(Icons.Default.Settings,"设置",slot=36.dp){s.showDialog("settings")}
         }
-        Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(14.dp)) {
-            HomeHero(s,Modifier.weight(.26f).fillMaxHeight())
-            Column(Modifier.weight(.74f).fillMaxHeight().clubPanel().padding(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     s.rules.difficulties.forEachIndexed{index,d->
                         DifficultyPlaque(d,index,d.id==s.selectedDifficultyId,Modifier.weight(1f)){s.selectedDifficultyId=d.id}
@@ -271,33 +298,32 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
                     Text("$solvedHere / ${levels.size} 已完成",fontSize=11.sp,color=Brown,maxLines=1)
                 }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    val cardHeight=maxOf((54f+max(0f,fontScale-1f)*32f).dp,(maxHeight-21.dp)/4)
-                    LazyVerticalGrid(columns=GridCells.Fixed(4),modifier=Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                    val cardHeight=maxOf((42f+max(0f,fontScale-1f)*32f).dp,(maxHeight-15.dp)/4)
+                    LazyVerticalGrid(columns=GridCells.Fixed(4),modifier=Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                         items(levels,key={it.id}){l->
                             ChallengePlaque(s,l,difficulty,cardHeight,Modifier.fillMaxWidth())
                         }
                     }
                 }
-            }
         }
     }
 }
 /** Photo card with the headline and a one-tap way back into the next unfinished level. */
 @Composable private fun HomeHero(s:GameState,modifier:Modifier) {
-    val next=s.rules.levels.firstOrNull{!s.solved(it.id)&&s.inProgress(it.id)}?:s.rules.levels.firstOrNull{!s.solved(it.id)}
+    val next=s.recommendedLevel()
     Box(modifier.shadow(5.dp,RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))) {
         Image(painterResource(R.drawable.horse_arena),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent,.45f to Color.Transparent,1f to Green.copy(alpha=.92f))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Green.copy(alpha=.76f),.45f to Color.Transparent,1f to Green.copy(alpha=.92f))))
         Column(Modifier.fillMaxSize().padding(14.dp)) {
+            Text("♞ RacingClub",fontSize=19.sp,fontFamily=FontFamily.Serif,fontWeight=FontWeight.Bold,color=Color.White,maxLines=1)
+            Text("EQUESTRIAN CLUB",fontSize=9.sp,letterSpacing=1.5.sp,color=Color(0xffffe5ae),maxLines=1)
             Spacer(Modifier.weight(1f))
-            Text("今天，\n跃过新的挑战",fontSize=21.sp,lineHeight=29.sp,fontWeight=FontWeight.Bold,color=Color.White)
-            if(next!=null){
+            Text("今天，\n跃过新的挑战",fontSize=20.sp,lineHeight=26.sp,fontWeight=FontWeight.Bold,color=Color.White)
                 Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(Panel).clickable(role=Role.Button){s.start(next)}.semantics(mergeDescendants=true){contentDescription="继续挑战 ${next.number}"}.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text(if(s.inProgress(next.id))"继续 ${next.number}" else "开始 ${next.number}",fontSize=14.sp,fontWeight=FontWeight.Bold,color=Green,maxLines=1)
+                Row(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(Accent).clickable(role=Role.Button){s.start(next)}.semantics(mergeDescendants=true){contentDescription="继续挑战 ${next.number}"}.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text(if(s.inProgress(next.id))"继续 ${next.number}" else if(s.solved(next.id))"再挑战 ${next.number}" else "开始 ${next.number}",fontSize=14.sp,fontWeight=FontWeight.Bold,color=Color(0xff2e281b),maxLines=1)
                     Spacer(Modifier.weight(1f));Icon(Icons.AutoMirrored.Filled.ArrowForward,null,Modifier.size(18.dp),tint=Green)
                 }
-            }
         }
     }
 }
@@ -305,16 +331,16 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
 /** Owns the 100 ms clock tick, so the timer refresh recomposes only this text. */
 @Composable private fun ClockText(s:GameState) {
     var tick by remember { mutableLongStateOf(0) }
-    LaunchedEffect(Unit) { while(true) { tick++;delay(100) } }
+    LaunchedEffect(s.running,s.foreground,s.dialog) { while(!s.running && s.foreground && s.dialog.isEmpty()) { tick++;delay(100) } }
     Text(clock(if(s.running||s.screen=="win")s.elapsed else s.time()+tick*0),fontSize=12.sp,fontFamily=FontFamily.Monospace,color=Brown,maxLines=1)
 }
 /** One compact bar: back, the level and its chapter, then ranking, settings and help. */
-@Composable private fun GameHeader(s:GameState,modifier:Modifier=Modifier) {
-    Row(modifier.fillMaxWidth().height(40.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+@Composable private fun GameHeader(s:GameState,modifier:Modifier=Modifier,dark:Boolean=false) {
+    Row(modifier.fillMaxWidth().heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         Action(Icons.AutoMirrored.Filled.ArrowBack,"返回",slot=38.dp){s.home()}
         Spacer(Modifier.width(2.dp))
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(1.dp)) {
-            Text("挑战 ${s.level.number}",fontSize=17.sp,lineHeight=19.sp,fontWeight=FontWeight.Bold,color=Green,maxLines=1)
+            Text("挑战 ${s.level.number}",fontSize=17.sp,lineHeight=19.sp,fontWeight=FontWeight.Bold,color=if(dark)Color.White else Green,maxLines=1)
             DifficultyBadge(s.difficulty())
         }
         Action(Icons.Default.EmojiEvents,"本关排行榜",slot=38.dp){s.showDialog("rank")}
@@ -330,41 +356,44 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
     }
 }
 
-/** Reads the run progress here, so only the board redraws each animation frame, not the whole screen. */
+/** The animation overlay reads the clock independently of the static board. */
 @Composable private fun RunBoard(s:GameState,modifier:Modifier,drag:BoardDrag) {
     Box(modifier) {
-        NativeBoard3D(s,s.runProgress,Modifier.fillMaxSize(),drag,topInset=38.dp)
+        NativeBoard3D(s,Modifier.fillMaxSize(),drag,topInset=38.dp)
         ClockChip(s,Modifier.align(Alignment.TopStart).padding(start=4.dp,top=2.dp))
     }
 }
 @Composable private fun RouteProgress(s:GameState,modifier:Modifier) {
-    val crossing=crossingFeedback(s.rules,s.activeRoute,s.runProgress)
+    val crossing by remember(s){derivedStateOf{crossingFeedback(s.rules,s.activeRoute,s.runProgress)}}
     CourseSequence(s,s.level,modifier,crossing.crossed,crossing.pulse)
 }
 
 @Composable private fun Workbench(s:GameState,drag:BoardDrag,modifier:Modifier) {
     val materials=boardMaterials()
-    BoxWithConstraints(modifier.padding(12.dp)) {
+    val reducedMotion=LocalReducedMotion.current
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(18.dp))) {
     Column(Modifier.fillMaxSize()) {
-        GameHeader(s)
-        Box(Modifier.padding(vertical=8.dp).fillMaxWidth().height(1.dp).background(Line))
+        GameHeader(s,Modifier.background(Green).padding(horizontal=8.dp,vertical=4.dp),dark=true)
+        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal=9.dp,vertical=4.dp)) {
         SectionLabel("路线顺序"){
             EndpointLabel(false,s.startGate,if(s.level.solveEndpoints&&!s.running)({s.showDialog("start")})else null)
             EndpointLabel(true,s.finishGate,if(s.level.solveEndpoints&&!s.running)({s.showDialog("finish")})else null)
         }
-        RouteProgress(s,Modifier.fillMaxWidth().padding(top=6.dp))
+        RouteProgress(s,Modifier.fillMaxWidth().padding(top=2.dp))
         val needed=s.level.requiredPieces
-        SectionLabel("本关拼板",Modifier.padding(top=10.dp,bottom=6.dp),note="放置 ${needed.count{id->s.placed.any{it.id==id}}} / ${needed.size}")
+        SectionLabel("本关拼板",Modifier.padding(top=3.dp,bottom=2.dp),note="放置 ${needed.count{id->s.placed.any{it.id==id}}} / ${needed.size}")
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // Tiles are two cells long and wait lying flat, so pick the column count that gives a
             // 2:1 tile its largest cell size; cards never grow taller than such a tile needs.
             val pieces=s.level.requiredPieces;val gap=6f;val inset=8f
             fun unitFor(c:Int):Float{val rowsFor=(pieces.size+c-1)/c;return min(((maxWidth.value-gap*(c-1))/c-inset)/2f,(maxHeight.value-gap*(rowsFor-1))/rowsFor-inset)}
-            val columns=(1..4).maxBy{c->unitFor(c)-c*.01f}
+            val choices=1..min(4,pieces.size.coerceAtLeast(1))
+            val fits=choices.filter{c->val n=(pieces.size+c-1)/c;maxHeight.value>=44*n+gap*(n-1)}
+            val columns=(fits.ifEmpty{choices.toList()}).maxBy{c->unitFor(c)-c*.01f}
             val rows=pieces.chunked(columns)
             val cardWidth=(maxWidth.value-gap*(columns-1))/columns
-            val cardHeight=min(cardWidth*.62f,(maxHeight.value-gap*(rows.size-1))/rows.size).coerceAtLeast(26f).dp
-            Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap.dp)) {
+            val cardHeight=min(cardWidth*.62f,(maxHeight.value-gap*(rows.size-1))/rows.size).coerceAtLeast(44f).dp
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(gap.dp)) {
                 rows.forEach { row ->
                     Row(horizontalArrangement=Arrangement.spacedBy(gap.dp)) {
                         row.forEach { id ->
@@ -401,7 +430,7 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
                                 // The card shows the tile exactly as it will land, and swings into each new turn.
                                 var spin by remember{mutableFloatStateOf(0f)};var shownTurn by remember{mutableIntStateOf(turn)}
                                 if(shownTurn!=turn){val d=((turn-shownTurn)%4+4)%4;spin+=if(d==3)-90f else d*90f;shownTurn=turn}
-                                val swing by animateFloatAsState(spin,tween(220,easing=FastOutSlowInEasing),label="tray-turn")
+                                val swing by animateFloatAsState(spin,tween(if(reducedMotion)0 else 220,easing=FastOutSlowInEasing),label="tray-turn")
                                 Canvas(Modifier.fillMaxSize().padding(1.dp).graphicsLayer{rotationZ=swing-spin;alpha=if(placed!=null).55f else 1f}){
                                     val r=turn;val(w,h)=s.rules.dimensions(r);val u=min(size.width/w,size.height/h)
                                     val origin=Offset((size.width-w*u)/2,(size.height-h*u)/2)
@@ -410,7 +439,7 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
                                 }
                                 if(covered)Icon(Icons.Default.Layers,null,Modifier.size(13.dp).align(Alignment.TopEnd),tint=Color(0xffa96b1e))
                                 else if(placed!=null)Icon(Icons.Default.CheckCircle,null,Modifier.size(14.dp).align(Alignment.TopEnd),tint=Green)
-                                if(placed!=null)Text(if(covered)"被遮挡"else"已放置",fontSize=9.sp,lineHeight=11.sp,fontWeight=FontWeight.Bold,color=Color.White,maxLines=1,modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=1.dp).background(if(covered)Color(CoveredTag)else Green,RoundedCornerShape(50)).padding(horizontal=7.dp,vertical=2.dp))
+                                if(placed!=null && cardHeight>=68.dp)Text(if(covered)"被遮挡"else"已放置",fontSize=9.sp,lineHeight=11.sp,fontWeight=FontWeight.Bold,color=Color.White,maxLines=1,modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=1.dp).background(if(covered)Color(CoveredTag)else Green,RoundedCornerShape(50)).padding(horizontal=7.dp,vertical=2.dp))
                             }
                         }
                         if(rows.size>1)repeat(columns-row.size){Spacer(Modifier.weight(1f))}
@@ -419,6 +448,7 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
             }
         }
         PlacementFeedback(s,drag)
+        }
     }
     }
 }
@@ -432,7 +462,16 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
             drag.piece!=null -> drag.feedback(s)
             error.isNotEmpty() -> error
             coveredCount>0 -> "$coveredCount 块被遮挡 · 点右侧编号置顶"
-            !s.running&&s.endpointRoutes().size>1 -> "有多组可行的起终点，请点入口字母选择"
+            s.running -> "路线已连通，马儿出发了！"
+            s.placed.size==s.level.requiredPieces.size -> {
+                val routes=if(s.level.solveEndpoints)s.endpointRoutes()else emptyList()
+                when{
+                    routes.size>1 -> "有多组可行的起终点，请点入口字母选择"
+                    routes.size==1 || !s.level.solveEndpoints && s.trace()!=null -> "路线已连通！"
+                    s.level.solveEndpoints && s.rules.trace(s.level,s.placed)!=null -> "起终点与路线不符，点木牌重新选择"
+                    else -> "请检查道路连接和跨栏顺序"
+                }
+            }
             else -> ""
         }
         error to feedback
@@ -441,7 +480,7 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
     // Persistent amber feedback survives the gesture until every overlap is resolved.
     Box(Modifier.fillMaxWidth().height(28.dp),contentAlignment=Alignment.CenterStart){
         if(feedback.isNotEmpty())Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-            if(error.isEmpty())Icon(Icons.Default.Layers,null,Modifier.size(14.dp),tint=Color(0xffa96b1e))
+            if(error.isEmpty())Icon(if(feedback.contains("遮挡")||feedback.contains("叠放"))Icons.Default.Layers else Icons.Default.Info,null,Modifier.size(14.dp),tint=Color(0xffa96b1e))
             Text(feedback,fontSize=10.sp,lineHeight=13.sp,color=if(error.isNotEmpty())Color(0xffa9442b)else Color(0xff925b1c),maxLines=2,modifier=Modifier.semantics{contentDescription="放置提示";stateDescription=feedback})
         }
     }
@@ -450,19 +489,22 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
 /** Result page: a show rosette over the arena photo, stars for how it was solved, the time
  * with its place on the local board, and the next steps. Confetti falls once on arrival. */
 @Composable private fun WinScreen(s:GameState) {
+    val reducedMotion=LocalReducedMotion.current
     val records=remember(s.level.id,s.elapsed){s.repository.list(s.level.id)}
     val place=records.indexOfFirst{it.millis==s.elapsed&&it.moves==s.moves}+1
     val stars=when{s.hints==0->3;s.hints*2<=s.level.requiredPieces.size->2;else->1}
     val next=s.rules.levels.firstOrNull{it.id>s.level.id}
     val show=remember(s.level.id){Animatable(0f)}
-    LaunchedEffect(s.level.id){show.animateTo(1f,tween(2600,easing=LinearEasing))}
+    LaunchedEffect(s.level.id,reducedMotion){show.animateTo(1f,tween(if(reducedMotion)0 else 2600,easing=LinearEasing))}
     Box(Modifier.fillMaxSize().padding(top=10.dp)) {
     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(16.dp)) {
         Box(Modifier.weight(.9f).fillMaxHeight().shadow(5.dp,RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)),contentAlignment=Alignment.Center) {
             Image(painterResource(R.drawable.horse_arena),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Green.copy(alpha=.30f),Green.copy(alpha=.62f),Green.copy(alpha=.92f)))))
-            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(170.dp).graphicsLayer{val k=(show.value*2600f/420f).coerceIn(0f,1f);val pop=1f+.12f*sin(PI.toFloat()*k);scaleX=k*pop;scaleY=k*pop;rotationZ=(1f-k)*-14f},contentAlignment=Alignment.Center) {
+            BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+            val rosetteSize=minOf(150.dp,maxHeight*.62f,maxWidth*.7f)
+            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.size(rosetteSize).graphicsLayer{val k=(show.value*2600f/420f).coerceIn(0f,1f);val pop=1f+.12f*sin(PI.toFloat()*k);scaleX=k*pop;scaleY=k*pop;rotationZ=(1f-k)*-14f},contentAlignment=Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()){paintRosette()}
                     Column(Modifier.offset(y=(-14).dp),horizontalAlignment=Alignment.CenterHorizontally) {
                         Text("挑战",fontSize=11.sp,lineHeight=13.sp,color=Color(0xfffff3d6),fontWeight=FontWeight.Bold)
@@ -471,21 +513,22 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
                 }
                 Text("${s.difficulty().label} · 顺利完赛",fontSize=14.sp,fontWeight=FontWeight.Bold,color=Color.White)
             }
+            }
         }
         Box(Modifier.weight(1f).fillMaxHeight().clubPanel(),contentAlignment=Alignment.Center){
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=24.dp,vertical=14.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Text("漂亮，顺利通关！",fontSize=22.sp,fontWeight=FontWeight.Bold,color=Green)
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.semantics(mergeDescendants=true){contentDescription="$stars 星"}) {
                 repeat(3){k->
                     val earned=k<stars
-                    Icon(if(earned)Icons.Default.Star else Icons.Default.StarBorder,null,Modifier.size(34.dp).graphicsLayer{
+                    Icon(if(earned)Icons.Default.Star else Icons.Default.StarBorder,null,Modifier.size(27.dp).graphicsLayer{
                         val t=((show.value*2600f-380f-k*170f)/240f).coerceIn(0f,1f);val pop=if(earned)1f+.35f*sin(PI.toFloat()*t)else 1f
                         scaleX=t*pop;scaleY=t*pop
                     },tint=if(earned)Accent else Line)
                 }
             }
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Text(clock(s.elapsed),fontSize=28.sp,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,color=Brown)
+                Text(clock(s.elapsed),fontSize=25.sp,fontFamily=FontFamily.Serif,fontWeight=FontWeight.Bold,color=Brown)
                 val tag=when{place==1&&records.size>1->"新纪录";records.size<=1->"首次通关";place>0->"第 $place 名";else->null}
                 if(tag!=null)Text(tag,fontSize=11.sp,fontWeight=FontWeight.Bold,color=Color.White,maxLines=1,modifier=Modifier.background(if(place==1)Accent else Green,RoundedCornerShape(50)).padding(horizontal=9.dp,vertical=3.dp))
             }
@@ -499,7 +542,7 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
                 OutlinedButton(onClick={s.start(s.level)},shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Green),contentPadding=PaddingValues(horizontal=12.dp,vertical=10.dp),modifier=Modifier.weight(.8f)) {
                     Icon(Icons.Default.Refresh,null,Modifier.size(17.dp),tint=Green);Spacer(Modifier.width(6.dp));Text("再来一次",fontWeight=FontWeight.Bold,color=Green,maxLines=1)
                 }
-                Button(onClick={next?.let{s.start(it)}?:s.home()},shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=12.dp,vertical=10.dp),modifier=Modifier.weight(1.2f)) {
+                Button(onClick={next?.let{s.start(it)}?:s.home()},colors=ButtonDefaults.buttonColors(containerColor=Accent,contentColor=Color(0xff2e281b)),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=12.dp,vertical=10.dp),modifier=Modifier.weight(1.2f)) {
                     Text(if(next!=null)"挑战下一关" else "返回训练场",fontWeight=FontWeight.Bold,maxLines=1);Spacer(Modifier.width(8.dp));Icon(Icons.AutoMirrored.Filled.ArrowForward,null,Modifier.size(17.dp))
                 }
             }
@@ -507,7 +550,7 @@ private fun clock(ms:Long)="%02d:%02d.%02d".format(ms/60000,ms/1000%60,ms%1000/1
         }
         }
     }
-    Canvas(Modifier.fillMaxSize()){paintConfetti(show.value)}
+    if(!reducedMotion)Canvas(Modifier.fillMaxSize()){paintConfetti(show.value)}
     }
 }
 @Composable private fun ResultStat(label:String,value:String,modifier:Modifier) {
@@ -550,7 +593,7 @@ private fun DrawScope.paintConfetti(t:Float) {
 
 @Composable private fun ClubDialog(s:GameState) {
     AlertDialog(onDismissRequest={s.closeDialog()},containerColor=Panel,shape=RoundedCornerShape(20.dp),
-        title={Text(when(s.dialog){"rank"->"挑战 ${s.level.number} · 本机排行榜";"start"->"选择起点";"finish"->"选择终点";"settings"->"设置";"confirm-clear"->"清除所有进度？";"confirm-reset"->"重置本关？";else->if(s.dialog.startsWith("gate:"))"入口 ${s.dialog.substringAfter(":")}"else"一条路，刚刚好的顺序"},fontSize=20.sp,lineHeight=27.sp,color=Green,fontWeight=FontWeight.Bold)},
+        title={Text(when(s.dialog){"rank"->"挑战 ${s.level.number} · 本机排行榜";"start"->"选择起点";"finish"->"选择终点";"settings"->"设置";"tutorial"->"入门引导 ${s.tutorialStep+1} / 4";"confirm-clear"->"清除所有进度？";"confirm-reset"->"重置本关？";else->if(s.dialog.startsWith("gate:"))"入口 ${s.dialog.substringAfter(":")}"else"一条路，刚刚好的顺序"},fontSize=20.sp,lineHeight=27.sp,color=Green,fontWeight=FontWeight.Bold)},
         text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             when(s.dialog) {
                 "rank" -> {
@@ -565,6 +608,8 @@ private fun DrawScope.paintConfetti(t:Float) {
                     Text("成绩保存在本机；线上榜接口已预留。",fontSize=10.sp,lineHeight=15.sp,modifier=Modifier.padding(top=5.dp))
                 }
                 "settings" -> SettingsBody(s)
+                "tutorial" -> Text(listOf("选择右侧的拼板，编号和颜色可以帮助你识别。","在托盘中再次点选拼板，或使用下方旋转按钮，调整方向。","点棋盘格或拖动拼板放置；放错可以移回或撤销。","按右侧的路线顺序连接起点、障碍和终点。准备好就开始吧！")[s.tutorialStep],fontSize=15.sp,lineHeight=23.sp,color=Brown)
+                "help" -> {Text("点拼板选中，再点旋转。可以先在托盘转好，再点空格或拖入棋盘。叠放时点托盘编号置顶，消除重叠后才能通关。\n\n岔路要平顺转弯。7 号的两条路互不相通，无障碍支路不计跨栏。同一障碍可以多次跨越。\n\n第 65–80 关会自动识别唯一的起终点。如果有多组可选，点入口木牌或起终点按钮指定，两端可以相同。",fontSize=13.sp,lineHeight=21.sp);TextButton(onClick={s.showTutorial()}){Text("重看分步引导")}}
                 "confirm-clear" -> Text("会清除全部分关进度、未完成的摆放和完成标记。本机最佳成绩会保留。此操作不能撤销。",fontSize=13.sp,lineHeight=21.sp,color=Brown)
                 "confirm-reset" -> Text("清空本关已摆放的拼板和起终点，重新开始这一关。本机最佳成绩会保留，也可以用撤销恢复。",fontSize=13.sp,lineHeight=21.sp,color=Brown)
                 "start", "finish" -> {
@@ -575,21 +620,24 @@ private fun DrawScope.paintConfetti(t:Float) {
                     val letter=s.dialog.substringAfter(":")
                     Text("将 $letter 设为起点或终点；两端可以使用同一入口。",fontSize=12.sp,color=Brown)
                     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){Button(onClick={s.chooseEndpoint(letter,false)}){Text("设为起点")};OutlinedButton(onClick={s.chooseEndpoint(letter,true)}){Text("设为终点")}}
-                }else Text("看右上方障碍顺序。点右侧拼板选择，右侧卡片按放下时的方向显示；再点棋盘格放置。\n\n点一下选中，再点一次就旋转 90°，拼板在托盘里也能先转好再放。棋盘下方固定显示选中拼板的旋转和移回，以及撤销、提示、重置，不会遮住棋格。点空棋格或木框取消选择。\n\n可从右侧拖入棋盘，也可拖动棋盘上的拼板。棋盘内允许临时叠放，后放的在上面；点右侧编号可将下层置顶。边缘旋转会自动移入棋盘；消除重叠后才会判定通关。\n\n岔路须顺着道路平顺转向，不能在两个分支之间锐角转弯。7 号的两条路互不相通。经过无障碍支路不计一次跨障，同一障碍可能再次跨越。\n\n第 65–80 关会根据摆好的路线自动确定起点和终点。若有多组可行的起终点，可点入口字母选择；两端可以相同。\n\n正确后自动停止计时，马儿沿完整路线跑到终点。",fontSize=13.sp,lineHeight=21.sp)
+                }
             }
         }},confirmButton={
             if(s.dialog=="confirm-clear") TextButton(onClick={s.clearAllProgress();s.closeDialog()}){Text("清除",color=Danger)}
             else if(s.dialog=="confirm-reset") TextButton(onClick={s.reset();s.closeDialog()},Modifier.semantics{contentDescription="确认重置"}){Text("重置",color=Danger)}
+            else if(s.dialog=="tutorial")TextButton(onClick={s.nextTutorial()}){Text(if(s.tutorialStep==3)"开始" else "下一步")}
             else TextButton(onClick={s.closeDialog()}) {Text(if(s.dialog=="settings")"完成" else "知道了")}
         },dismissButton={
-            if(s.dialog=="confirm-clear") TextButton(onClick={s.showDialog("settings")}){Text("取消")}
+            if(s.dialog=="settings") TextButton(onClick={s.showDialog("confirm-clear")},Modifier.semantics{contentDescription="清除所有进度"}){Text("清除所有进度",color=Danger)}
+            else if(s.dialog=="confirm-clear") TextButton(onClick={s.showDialog("settings")}){Text("取消")}
             else if(s.dialog=="confirm-reset") TextButton(onClick={s.closeDialog()}){Text("取消")}
+            else if(s.dialog=="tutorial") TextButton(onClick={s.closeDialog()}){Text("关闭引导")}
         })
 }
 
 @Composable private fun SettingsBody(s:GameState) {
     Text("旋转按钮",fontSize=13.sp,fontWeight=FontWeight.Bold,color=Green)
-    Text("决定棋盘下方显示哪些旋转按钮；再点一次拼板时也按这个方向转。双向时再点为顺时针。",fontSize=12.sp,lineHeight=18.sp,color=Brown)
+    Text("再点拼板按所选方向旋转。双向时默认顺时针。",fontSize=12.sp,lineHeight=18.sp,color=Brown)
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
         listOf(TurnMode.BOTH to "双向",TurnMode.CLOCKWISE to "仅顺时针",TurnMode.COUNTERCLOCKWISE to "仅逆时针").forEach{(mode,label)->
             val on=s.turnMode==mode
@@ -597,12 +645,12 @@ private fun DrawScope.paintConfetti(t:Float) {
         }
     }
     HorizontalDivider(color=Line)
-    Text("进度",fontSize=13.sp,fontWeight=FontWeight.Bold,color=Green)
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp,Danger.copy(alpha=.4f),RoundedCornerShape(12.dp)).clickable(role=Role.Button){s.showDialog("confirm-clear")}.semantics{contentDescription="清除所有进度"}.padding(horizontal=12.dp,vertical=10.dp)){
-        Text("清除所有进度",fontSize=13.sp,fontWeight=FontWeight.Bold,color=Danger)
+    Text("辅助功能",fontSize=13.sp,fontWeight=FontWeight.Bold,color=Green)
+    Row(Modifier.fillMaxWidth().clickable(role=Role.Switch){s.chooseReduceMotion(!s.reduceMotion)}.semantics{stateDescription=if(s.reduceMotion)"已开启" else "已关闭"},verticalAlignment=Alignment.CenterVertically){
+        Text("减少动效",Modifier.weight(1f),fontSize=13.sp,color=Green)
+        Switch(checked=s.reduceMotion,onCheckedChange={s.chooseReduceMotion(it)})
     }
 }
-
 @Composable private fun EndpointLabel(finish:Boolean,letter:String,onClick:(()->Unit)?) {
     val color=if(finish)Color(0xffa95837)else Green;val shape=RoundedCornerShape(50)
     Row(Modifier.clip(shape).background(Panel,shape).border(1.dp,if(onClick!=null)color else Line,shape).then(if(onClick!=null)Modifier.clickable(onClick=onClick).semantics{contentDescription=if(finish)"选择终点"else"选择起点"}else Modifier).padding(horizontal=8.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){

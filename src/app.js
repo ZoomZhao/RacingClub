@@ -4,8 +4,13 @@ import {
   turnActions, AUTO_RUN_DELAY, RUN_MS_PER_STEP,
 } from './rules.js';
 import { Camera, TILE, createTextures, paintTrayTile, renderBoard, renderOverlay, parseHorse, HorseRenderer, signScreenCenter } from './scene.js';
+import { trayLayout } from './layout.js';
 
 const ICONS = {
+  play: 'M6 4.8c0-1 1-1.6 1.9-1.1l12 7.2a1.3 1.3 0 0 1 0 2.2l-12 7.2C7 20.8 6 20.2 6 19.2z',
+  book: 'M12 6.5C8 4 5 4 2 4.5v14c3-.5 6-.5 10 2 4-2.5 7-2.5 10-2.0v-14C19 4 16 4 12 6.5Zm0 0v14',
+  tiles: 'M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  jump: 'M4 20V4m16 16V4M2 20h4m12 0h4M4 8h16M4 15h16M9 8l2 0m2 7h2',
   back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
   forward: 'M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z',
   check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
@@ -25,31 +30,39 @@ const ICONS = {
   info: 'M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z',
   close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
 };
-const icon = (name, className = 'icon') => `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+const icon = (name, className = 'icon') => `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path ${['book', 'tiles', 'jump'].includes(name) ? 'fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"' : ''} d="${ICONS[name]}"/></svg>`;
 const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
-const PANEL = 0xfffbf3, WELL = 0xf4ead6, PAPER = 0xf8f5ed;
+const WELL = 0xf4ead6;
 const SLOP = 12;
+const INTRO = [
+  ['选一块拼板', '右边是本关要用的拼板。绿色边框表示已选中。'],
+  ['调整方向', '再点一次拼板转动 90°，也可以用棋盘下方的旋转按钮。'],
+  ['放到棋盘', '点空格放下，或直接拖到棋盘上。拖动已放好的拼板可以换位置。'],
+  ['看路线顺序', '从绿色起点出发，按编号跨栏，走到方格旗。路线连通后马儿会自己出发。'],
+];
 const HELP = [
-  '看路线顺序：马儿要从起点出发，按顺序跃过每个编号的障碍，最后到达终点。',
-  '点拼板选中，再点一次就旋转 90°；托盘里的拼板也能先转好再放。选中托盘拼板后点空棋格即可放下，也可以直接把拼板拖进棋盘或在棋盘上拖动。',
-  '操作栏固定在棋盘下方：旋转、移回、撤销、提示、重置都在这里，不会遮住棋格。点空棋格或木框取消选择。',
-  '棋盘内允许临时叠放，后放的在上面；点托盘里的编号可把下层拼板置顶。消除所有重叠后才会判定通关。',
-  '岔路须顺着道路平顺转向，不能在两个分支之间锐角转弯。7 号的两条路互不相通。经过无障碍支路不算跨障，同一障碍可能再次跨越。',
-  '第 65–80 关还要点入口字母设置起点和终点：绿色箭头指向起点，棋格标记代表终点，两端可以相同。',
-  '电脑上可用键盘：数字键选拼板，R / E 顺时针、Q 逆时针，方向键移动，Delete 移回，Ctrl+Z 撤销，H 提示。',
+  ['jump', '按顺序跨栏', '从绿色起点出发，按路线上的编号依次跨栏，到达方格旗终点。路线连通后，马儿会自动出发。'],
+  ['tiles', '摆放拼板', '把拼板拖入棋盘，或选中后点空棋格放下。再点一次旋转 90°，拖动可换位置。'],
+  ['layers', '分开重叠的拼板', '点托盘中被遮挡的拼板可将它置顶。通关前要把所有拼板分开。'],
+  ['info', '岔路与重复编号', '在岔路上顺着弯道走，不能在两条支路间急转。7 号的两条路互不相通。没有跨栏不计数，同一栏可以跨多次。'],
+  ['play', '宗师关卡的起终点', '第 65–80 关会根据路线自动确定起终点。有多种走法时，点字母木牌选择，两端可以相同。'],
 ];
 
 const app = document.querySelector('#app');
+const orientation = document.querySelector('#orientation');
+const tooNarrow = matchMedia('(orientation: portrait), (max-width: 519px), (max-height: 239px)');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const announcer = document.querySelector('#announcement');
 const dialog = document.createElement('dialog');
 dialog.className = 'club-dialog';
+dialog.setAttribute('aria-labelledby', 'dialog-title');
 document.body.append(dialog);
 
 function announce(text) { if (announcer) { announcer.textContent = ''; requestAnimationFrame(() => { announcer.textContent = text; }); } }
 function loadImage(src) { return new Promise((resolve, reject) => { const image = new Image(); image.onload = () => resolve(image); image.onerror = reject; image.src = src; }); }
 
-app.innerHTML = `<div class="loading"><div class="loading-mark">♞</div><p>正在布置训练场…</p></div>`;
+app.innerHTML = `<div class="loading"><img class="loading-mark" src="./public/assets/club-crest.svg" width="56" alt=""><p>正在布置训练场…</p></div>`;
 
 const [data, wood, sand, horseBuffer] = await Promise.all([
   fetch('./shared/game-data.json').then(r => r.json()),
@@ -67,7 +80,7 @@ const textures = createTextures(rules, materials);
 const fence = fenceLayout(rules);
 const horse = new HorseRenderer(parseHorse(horseBuffer));
 
-const view = { screen: null, level: null, camera: null, dpr: 1, boardDirty: true, gesture: null, drag: null, autoRun: null, lastFrame: 0, crossed: -1, confetti: null };
+const view = { screen: null, level: null, camera: null, dpr: 1, boardDirty: true, gesture: null, drag: null, preview: null, autoRun: null, lastFrame: 0, crossed: -1, confetti: null, dialogTrigger: null, intro: null };
 
 function routeLevel() {
   const match = location.hash.match(/^#\/level\/(\d+)/);
@@ -83,85 +96,156 @@ window.addEventListener('hashchange', () => {
   if (level) { if (session.screen === 'home' || session.level.id !== level.id) session.start(level); }
   else if (session.screen !== 'home') session.home();
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) session.enterBackground(); else session.enterForeground(); });
-
-function nextLevel() {
-  const unfinished = rules.levels.find(l => session.inProgress(l.id));
-  return unfinished ?? rules.levels.find(l => !session.solved(l.id)) ?? rules.levels[0];
+function updateVisibility() {
+  const active = !document.hidden && !tooNarrow.matches;
+  if (!active) {
+    if (view.gesture) endGesture(null, true);
+    clearPreview();
+  }
+  if (session.foreground !== active) {
+    view.lastFrame = performance.now();
+    if (active) session.enterForeground();
+    else session.enterBackground();
+  }
+  if (tooNarrow.matches) {
+    orientation.querySelector('h1').textContent = innerWidth <= innerHeight ? '请横屏游玩' : '请扩大游戏窗口';
+    orientation.querySelector('p').textContent = session.screen === 'game'
+      ? '对局已暂停，横放设备或扩大窗口后继续。' : '横放设备或扩大窗口，即可进入训练场。';
+    orientation.querySelector('button').hidden = !document.fullscreenEnabled || !!document.fullscreenElement;
+    if (!orientation.open) orientation.showModal();
+  } else if (orientation.open) orientation.close();
 }
-function difficultyInk(d) { return readableInk(d.color, PANEL, WELL); }
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else {
+      await document.documentElement.requestFullscreen();
+      if (navigator.maxTouchPoints && screen.orientation?.lock) {
+        try { await screen.orientation.lock('landscape'); } catch { }
+      }
+    }
+  } catch {
+    const message = '浏览器未允许全屏，请手动横放设备或扩大窗口。';
+    if (orientation.open) orientation.querySelector('p').textContent = message;
+    else if (dialog.open && dialog.querySelector('[data-fullscreen]')) dialog.querySelector('[data-fullscreen]').textContent = '全屏不可用';
+  }
+}
+orientation.addEventListener('cancel', event => event.preventDefault());
+orientation.querySelector('button').addEventListener('click', toggleFullscreen);
+tooNarrow.addEventListener('change', updateVisibility);
+document.addEventListener('visibilitychange', updateVisibility);
+document.addEventListener('fullscreenchange', () => {
+  updateVisibility();
+  if (session.dialog === 'settings') renderDialog();
+});
+window.addEventListener('pagehide', () => {
+  if (view.gesture) endGesture(null, true);
+  if (session.foreground) session.enterBackground();
+});
+window.addEventListener('pageshow', updateVisibility);
+
+function levelCard(level, next) {
+  const { id, number, requiredPieces, sequence } = level;
+  const done = session.solved(id), progress = session.inProgress(id), best = session.best(id);
+  const state = progress ? '进行中' : done ? '已完成' : '未开始';
+  const featured = id === next.id && (!done || progress);
+  const counts = `${requiredPieces.length} 块拼板，${sequence.length} 次跨越`;
+  const detail = progress ? `${icon('clock')}进行中` : done
+    ? `${icon('check')}${best ? clock(best.millis) : '已完成'}`
+    : best ? `最佳 ${clock(best.millis)}` : `${icon('tiles')}${requiredPieces.length} 块<i></i>${icon('jump')}${sequence.length} 跨`;
+  return `<button class="level-card${featured ? ' is-next' : ''}${progress ? ' is-progress' : done ? ' is-done' : ''}"
+    data-level="${id}" aria-label="进入挑战 ${number}，${state}，${counts}${best ? '，最佳用时 ' + clock(best.millis) : ''}">
+    ${featured ? `<span class="level-flag">${icon('play')}</span>` : ''}
+    <span class="level-number">${number}</span><span class="level-meta">${detail}</span></button>`;
+}
 
 function renderHome() {
   const solved = rules.levels.filter(l => session.solved(l.id)).length;
-  const next = nextLevel();
-  const continuing = session.inProgress(next.id);
   const active = rules.difficulties.find(d => d.id === session.selectedDifficultyId) ?? rules.difficulties[0];
   const levels = rules.levels.filter(l => l.difficultyId === active.id);
   const solvedHere = levels.filter(l => session.solved(l.id)).length;
+  const next = session.recommendedLevel(active.id);
+  const action = session.inProgress(next.id) ? '继续挑战' : session.solved(next.id) ? '再次挑战' : '开始挑战';
   const tabs = rules.difficulties.map((d, i) => {
     const on = d.id === active.id;
-    return `<button class="tab${on ? ' is-active' : ''}" role="tab" aria-selected="${on}" data-difficulty="${d.id}" style="--tint:${d.color};--ink:${difficultyInk(d)}">
-      <span class="tab-roman">${ROMAN[i]}</span><span class="tab-name">${d.label}</span><span class="tab-range">${String(d.firstLevel).padStart(2, '0')}–${d.lastLevel}</span></button>`;
-  }).join('');
-  const cards = levels.map(l => {
-    const done = session.solved(l.id), progress = !done && session.inProgress(l.id), best = session.best(l.id);
-    const detail = best ? clock(best.millis) : `${l.requiredPieces.length} 块 · ${l.sequence.length} 跨`;
-    const status = done ? `<span class="status done">${icon('check', 'icon tiny')}已完成</span><span class="detail">${best ? detail : ''}</span>`
-      : progress ? `<span class="status progress">${icon('clock', 'icon tiny')}进行中</span><span class="detail">${detail}</span>`
-        : `<span class="detail">${detail}</span>`;
-    return `<button class="level-card${done ? ' is-done' : ''}${progress ? ' is-progress' : ''}" data-level="${l.id}" style="--tint:${active.color}" aria-label="进入挑战 ${l.number}，${done ? '已完成' : progress ? '进行中' : '未开始'}">
-      <span class="level-number">${l.number}</span><span class="level-meta">${status}</span></button>`;
+    const range = `${String(d.firstLevel).padStart(2, '0')}–${d.lastLevel}`;
+    return `<button class="tab${on ? ' is-active' : ''}" id="tab-${d.id}" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" aria-controls="levels" data-difficulty="${d.id}" style="--tint:${d.color}">
+      <span class="tab-roman" aria-hidden="true">${ROMAN[i]}</span><span class="tab-name">${d.label}</span><span class="tab-range">${range}</span></button>`;
   }).join('');
   app.innerHTML = `<main class="home">
-    <header class="topbar">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">♞</span><span class="brand-text"><b>RacingClub</b><small>马术训练场</small></span></div>
-      <span class="pill" aria-label="已完成 ${solved} / 80">${icon('trophy', 'icon tiny')}${solved} / ${rules.levels.length}<span class="pill-word"> 已完成</span></span>
-      <button class="icon-button" data-action="settings" aria-label="设置">${icon('settings')}</button>
-    </header>
-    <div class="home-body">
-      <section class="hero" aria-label="继续训练">
-        <div class="hero-copy">
-          <p class="eyebrow">今日训练 · ${escapeHtml(session.difficulty(next)?.label ?? '')}</p>
-          <h1>今天，<br>跃过新的挑战</h1>
-          <p class="hero-text">转动拼板连通道路，让马儿按顺序跃过每一道障碍。</p>
-          <button class="button primary hero-button" data-level="${next.id}">${continuing ? '继续挑战' : solved ? '挑战' : '开始'} ${next.number}${icon('forward')}</button>
+    <section class="hero">
+      <div class="brand"><img src="./public/assets/club-crest.svg" alt="" width="46" height="52">RacingClub</div>
+      <div class="hero-copy">
+        <h1>马术训练场</h1>
+        <p>转动拼板，连通道路，让马儿依次跃过障碍。</p>
+        <button class="hero-button" data-level="${next.id}">${icon('play')}${action}<span>第 ${next.number} 关</span></button>
+      </div>
+    </section>
+    <section class="levels-panel" aria-labelledby="choose-level">
+      <header class="topbar">
+        <h2 id="choose-level">选择关卡</h2>
+        <span class="total" aria-label="已完成 ${solved} / ${rules.levels.length}">${icon('trophy')}<b>${solved}</b> / ${rules.levels.length}</span>
+        <button class="icon-button" data-action="help" title="玩法说明" aria-label="玩法说明">${icon('book')}</button>
+        <button class="icon-button" data-action="settings" title="设置" aria-label="设置">${icon('settings')}</button>
+      </header>
+      <div class="tabs" role="tablist" aria-label="难度">${tabs}</div>
+      <div id="levels" role="tabpanel" aria-labelledby="tab-${active.id}" style="--tint:${active.color}">
+        <div class="progress-row">
+          <span class="progress-title">${active.label}进度</span>
+          <div class="track" aria-hidden="true">${levels.map(level => `<i${session.solved(level.id) ? ' class="filled"' : ''}></i>`).join('')}</div>
+          <span class="progress-count"><b>${solvedHere}</b> / ${levels.length}</span>
         </div>
-      </section>
-      <section class="panel levels-panel" aria-label="关卡">
-        <div class="tabs" role="tablist">${tabs}</div>
-        <div class="progress-row"><span class="progress-title" style="color:${difficultyInk(active)}">${active.label} · ${active.originalLabel}</span><span class="progress-count">${solvedHere} / ${levels.length} 已完成</span></div>
-        <div class="track" aria-hidden="true"><i style="width:${solvedHere / levels.length * 100}%;background:${active.color}"></i></div>
-        <div class="level-grid">${cards}</div>
-      </section>
-    </div>
+        <div class="level-grid">${levels.map(level => levelCard(level, next)).join('')}</div>
+      </div>
+    </section>
   </main>`;
 }
 
+const boardObserver = new ResizeObserver(layoutBoard);
+const trayObserver = new ResizeObserver(paintTray);
+
 function buildGame() {
+  view.intro = session.level.id === 1 && !store.introSeen && !session.solved(1) && !session.inProgress(1) ? 0 : null;
   app.innerHTML = `<main class="game">
-    <header class="game-head card">
-      <button class="icon-button" data-action="home" aria-label="返回">${icon('back')}</button>
-      <div class="game-title"></div>
-      <div class="head-actions">
-        <button class="icon-button" data-action="rank" aria-label="本关排行榜">${icon('trophy')}</button>
-        <button class="icon-button" data-action="settings" aria-label="设置">${icon('settings')}</button>
-        <button class="icon-button" data-action="help" aria-label="玩法">${icon('help')}</button>
-      </div>
-    </header>
-    <section class="route card" aria-label="路线顺序"></section>
     <section class="stage" aria-label="棋盘">
-      <canvas class="board-canvas" role="img" aria-label="棋盘"></canvas>
+      <div class="stage-bar">
+        <span class="board-brand"><img src="./public/assets/club-crest.svg" alt="" width="32" height="36">RacingClub</span>
+        <div class="game-stats">
+          <span class="clock-chip" aria-label="用时">${icon('clock')}<span class="clock-text">00:00.00</span></span>
+          <span class="move-count"></span>
+        </div>
+      </div>
+      <canvas class="board-canvas" role="img" aria-label="棋盘" tabindex="-1"></canvas>
       <canvas class="overlay-canvas" aria-hidden="true"></canvas>
-      <div class="clock-chip" aria-label="用时">${icon('clock', 'icon tiny')}<span class="clock-text">00:00.00</span></div>
     </section>
     <section class="dock card" aria-label="棋盘操作"></section>
-    <section class="tray card" aria-label="本关拼板"></section>
+    <aside class="workbench card" aria-label="关卡工作台">
+      <header class="game-head">
+        <button class="icon-button" data-action="home" title="返回关卡列表" aria-label="返回关卡列表">${icon('back')}</button>
+        <div class="game-title"></div>
+        <div class="head-actions">
+          <button class="icon-button" data-action="rank" title="本关排行榜" aria-label="本关排行榜">${icon('trophy')}</button>
+          <button class="icon-button" data-action="help" title="玩法说明" aria-label="玩法说明">${icon('book')}</button>
+          <button class="icon-button" data-action="settings" title="设置" aria-label="设置">${icon('settings')}</button>
+        </div>
+      </header>
+      <section class="route" aria-label="路线顺序"></section>
+      <section class="tray" aria-label="本关拼板">
+        <div class="section-label">${icon('tiles')}<span>本关拼板</span><em></em></div>
+        <div class="tray-grid"></div>
+        <div class="intro" hidden></div>
+        <p class="feedback" role="status"></p>
+      </section>
+    </aside>
   </main>`;
   const stage = app.querySelector('.stage');
   const board = stage.querySelector('.board-canvas');
   board.addEventListener('pointerdown', boardPointerDown);
-  new ResizeObserver(() => layoutBoard()).observe(stage);
-  layoutBoard();
+  board.addEventListener('pointermove', previewPlacement);
+  board.addEventListener('pointerleave', clearPreview);
+  boardObserver.observe(stage);
+  boardObserver.observe(stage.querySelector('.stage-bar'));
+  trayObserver.observe(app.querySelector('.tray-grid'));
 }
 
 function layoutBoard() {
@@ -172,25 +256,50 @@ function layoutBoard() {
   const width = Math.max(1, Math.round(rect.width)), height = Math.max(1, Math.round(rect.height));
   for (const canvas of stage.querySelectorAll('canvas')) {
     canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
-    canvas.style.width = `${width}px`; canvas.style.height = `${height}px`;
   }
-  const chip = stage.querySelector('.clock-chip');
-  view.camera = new Camera(width, height, { topInset: chip ? chip.offsetHeight + 10 : 0 });
+  const bar = stage.querySelector('.stage-bar');
+  const clock = bar.querySelector('.game-stats');
+  const camera = new Camera(width, height);
+  const [topLeft] = camera.project([0, .5, 0]);
+  const fitsBesideBoard = bar.firstElementChild.offsetWidth === 0 && clock.offsetWidth + 6 < topLeft;
+  view.camera = fitsBesideBoard ? camera : new Camera(width, height, { topInset: bar.offsetHeight + 2 });
   view.dpr = dpr;
   view.boardDirty = true;
   drawOverlay();
-  renderRoute();
 }
 
 function renderGameHead() {
   const level = session.level, d = session.difficulty();
-  app.querySelector('.game-title').innerHTML = `<small>挑战</small><b>${level.number}</b><span class="badge" style="color:${readableInk(d.color, WELL)}">${d.label}</span>`;
-  for (const button of app.querySelectorAll('.head-actions button, .game-head [data-action=home]')) button.disabled = session.running && button.dataset.action !== 'home' && button.dataset.action !== 'help';
+  app.querySelector('.game-title').innerHTML = `<b>第 ${level.number} 关</b><span class="badge" style="color:${readableInk(d.color, WELL)}">${d.label}</span>`;
+  app.querySelector('.move-count').textContent = `${session.moves} 步`;
+  for (const button of app.querySelectorAll('.head-actions button')) button.disabled = session.running;
 }
 
 function badge(id, extra = '', label = '') {
   return `<span class="num ${extra}" style="--face:${numberFace(id)};--ink:${numberInk(id)}"${label ? ` aria-label="${label}"` : ''}>${id}</span>`;
 }
+// Keep the DOM in riding order for screen readers. At each line break the next
+// obstacle sits directly below the last one, as on the native boards.
+function layoutCourse() {
+  const course = app.querySelector('.course');
+  if (!course || !course.clientWidth) return;
+  const steps = [...course.children];
+  const style = getComputedStyle(course);
+  const gap = parseFloat(style.columnGap);
+  const width = course.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const size = course.querySelector('.num').offsetWidth;
+  const extra = [...course.querySelectorAll('.endpoint')].reduce((total, el) => total + Math.max(0, el.offsetWidth - size), 0);
+  const capacity = Math.max(1, Math.floor((width + gap - extra) / (size + gap)));
+  const columns = Math.ceil(steps.length / Math.ceil(steps.length / capacity));
+  steps.forEach((step, i) => {
+    const row = Math.floor(i / columns), offset = i % columns;
+    const reverse = row % 2 === 1;
+    step.style.gridArea = `${row + 1} / ${reverse ? columns - offset : offset + 1}`;
+    const arrow = step.querySelector('.arrow');
+    if (arrow) arrow.dataset.direction = offset === columns - 1 ? 'down' : reverse ? 'left' : 'right';
+  });
+}
+window.addEventListener('resize', layoutCourse);
 function renderRoute() {
   const host = app.querySelector('.route');
   if (!host) return;
@@ -207,13 +316,14 @@ function renderRoute() {
     nodes.push(badge(id, state, `目标 ${i + 1}：${id} 号${state === 'passed' ? '，已跨越' : ''}`));
   });
   nodes.push(endpoint(session.finishGate, true));
-  host.innerHTML = `<div class="section-label"><i></i><span>路线顺序</span><em>${level.sequence.length} 次跨越${level.solveEndpoints ? ' · 自选起终点' : ''}</em></div>
-    <ol class="course">${nodes.map((node, i) => `<li>${node}${i < nodes.length - 1 ? '<span class="arrow" aria-hidden="true">›</span>' : ''}</li>`).join('')}</ol>`;
+  host.innerHTML = `<div class="section-label">${icon('jump')}<span>路线顺序</span><em>${level.sequence.length} 次跨越${level.solveEndpoints && !session.running ? ' · 起终点可自动识别' : ''}</em></div>
+    <ol class="course${nodes.length > 8 ? ' long' : ''}">${nodes.map((node, i) => `<li>${node}${i < nodes.length - 1 ? '<span class="arrow" aria-hidden="true">›</span>' : ''}</li>`).join('')}</ol>`;
+  layoutCourse();
   view.crossed = crossed;
 }
 
 function dockButton(action, iconName, label, description = label, disabled = false) {
-  return `<button class="dock-button${action === 'hint' ? ' hint' : ''}" data-action="${action}" aria-label="${description}"${disabled ? ' disabled' : ''}>${icon(iconName)}<span>${label}</span></button>`;
+  return `<button class="dock-button${action === 'hint' ? ' hint' : ''}" data-action="${action}" title="${description}" aria-label="${description}"${disabled ? ' disabled' : ''}>${icon(iconName)}<span>${label}</span></button>`;
 }
 function renderDock() {
   const host = app.querySelector('.dock');
@@ -243,46 +353,77 @@ function updateMeter() {
 
 function feedbackText() {
   if (view.drag) {
-    if (view.drag.problem) return { error: true, text: view.drag.problem };
+    if (view.drag.problem) return { error: view.drag.over, text: view.drag.problem };
     const candidate = dropCandidate(view.drag.piece, view.drag.frame, view.drag.grab);
-    const ids = session.placed.filter(p => rules.overlaps(candidate, p)).map(p => p.id).sort((a, b) => a - b);
-    return { error: false, text: ids.length ? `将叠放在 ${ids.join('、')} 号上方` : '' };
+    const ids = session.placed.filter(p => rules.overlaps(candidate, p)).map(p => p.id);
+    return { text: ids.length ? `将叠放在 ${ids.join('、')} 号上方` : '松开放置拼板' };
   }
+  if (session.running) return { text: '路线已连通，马儿出发了！' };
   if (session.message) return { error: true, text: session.message };
-  if (!session.running && session.endpointRoutes().length > 1) return { error: false, text: '这条路线有多种起终点，点字母木牌选择起点和终点' };
   const covered = session.coveredCount();
-  return { error: false, text: covered ? `${covered} 块被遮挡 · 点托盘编号置顶` : '' };
+  if (covered) return { error: true, text: `${covered} 块被遮挡，点托盘中的拼板置顶` };
+  if (session.placed.length === session.level.requiredPieces.length) {
+    const routes = session.level.solveEndpoints ? session.endpointRoutes() : null;
+    if (routes?.length > 1) return { text: '有多种走法，点木牌选择起终点' };
+    if (routes ? routes.length : session.trace()) return { text: '路线已连通！' };
+    if ((session.chosenStart || session.chosenFinish) && rules.trace(session.level, session.placed)) {
+      return { error: true, text: '起终点与路线不符，点木牌重新选择' };
+    }
+    return { error: true, text: '路线不通，请检查道路连接和跨栏顺序' };
+  }
+  if (session.selected === null) return { text: '点选拼板，或直接拖入棋盘' };
+  if (session.placed.some(p => p.id === session.selected)) return { text: '再点拼板可旋转，拖动可换位置' };
+  return { text: `已选 ${session.selected} 号，点空棋格放置或拖入棋盘` };
 }
 function renderFeedback() {
   const host = app.querySelector('.feedback');
   if (!host) return;
   const { error, text } = feedbackText();
-  host.className = `feedback${error ? ' is-error' : ''}`;
-  host.innerHTML = text ? `${error ? icon('info', 'icon tiny') : icon('layers', 'icon tiny')}<span>${escapeHtml(text)}</span>` : '';
+  if (host.textContent === text) return;
+  host.classList.toggle('is-error', !!error);
+  host.innerHTML = `${icon('info', 'icon tiny')}<span>${escapeHtml(text)}</span>`;
+}
+function renderIntro() {
+  const host = app.querySelector('.intro');
+  host.hidden = view.intro === null || session.running;
+  if (host.hidden) return;
+  const [title, text] = INTRO[view.intro];
+  const last = view.intro === INTRO.length - 1;
+  host.innerHTML = `<div aria-live="polite"><strong>${view.intro + 1} / ${INTRO.length}　${title}</strong><p>${text}</p></div>
+    <button data-action="intro-close" aria-label="关闭引导">${icon('close', 'icon tiny')}</button>
+    <button data-action="intro-next">${last ? '知道了' : '下一步'}</button>`;
 }
 function renderTray() {
   const host = app.querySelector('.tray');
   const needed = session.level.requiredPieces;
-  const placedCount = needed.filter(id => session.placed.some(p => p.id === id)).length;
-  host.innerHTML = `<div class="section-label"><i></i><span>本关拼板</span><em>放置 ${placedCount} / ${needed.length}</em></div>
-    <div class="tray-grid" style="--count:${needed.length}">${needed.map(id => {
-      const placed = session.placed.find(p => p.id === id), covered = placed && rules.coveredBy(placed, session.placed).length > 0;
-      const active = session.selected === id;
-      const r = placed ? placed.r : active ? session.rotation : 0;
-      const state = covered ? '被遮挡' : placed ? '已放置' : '待放置';
-      return `<button class="piece-card${active ? ' is-active' : ''}${placed ? ' is-placed' : ''}${covered ? ' is-covered' : ''}" data-piece="${id}" data-turn="${r}"
-        aria-label="拼板 ${id}，${state}，${r * 90} 度${active ? '，已选中' : ''}" aria-pressed="${active}">
-        <canvas aria-hidden="true"></canvas>${placed ? `<span class="tag" title="${covered ? '被遮挡' : '已放置'}">${covered ? icon('layers', 'icon tiny') : icon('check', 'icon tiny')}<span>${covered ? '被遮挡' : '已放置'}</span></span>` : ''}</button>`;
-    }).join('')}</div>
-    <p class="feedback" role="status" aria-live="polite"></p>`;
+  host.querySelector('em').textContent = `已放置 ${session.placed.length} / ${needed.length}`;
+  const grid = host.querySelector('.tray-grid');
+  grid.inert = session.running;
+  grid.innerHTML = needed.map(id => {
+    const placed = session.placed.find(p => p.id === id), covered = placed && rules.coveredBy(placed, session.placed).length > 0;
+    const active = session.selected === id;
+    const r = placed ? placed.r : active ? session.rotation : 0;
+    const state = covered ? '被遮挡' : placed ? '已放置' : '待放置';
+    return `<button class="piece-card${active ? ' is-active' : ''}${placed ? ' is-placed' : ''}${covered ? ' is-covered' : ''}" data-piece="${id}" data-turn="${r}"
+      aria-label="拼板 ${id}，${state}，${r * 90} 度${active ? '，已选中' : ''}" aria-pressed="${active}">
+      <canvas aria-hidden="true"></canvas>${placed ? `<span class="tag" title="${covered ? '被遮挡' : '已放置'}">${covered ? icon('layers', 'icon tiny') : icon('check', 'icon tiny')}<span>${covered ? '被遮挡' : '已放置'}</span></span>` : ''}</button>`;
+  }).join('');
   for (const card of host.querySelectorAll('.piece-card')) {
     card.addEventListener('pointerdown', trayPointerDown);
     card.addEventListener('click', event => { if (event.detail === 0) { const id = Number(card.dataset.piece); releaseRackTap(session, id, pressTile(session, id)); } });
   }
-  requestAnimationFrame(paintTray);
+  renderIntro();
+  cancelAnimationFrame(view.trayFrame);
+  view.trayFrame = requestAnimationFrame(paintTray);
   renderFeedback();
 }
 function paintTray() {
+  const grid = app.querySelector('.tray-grid');
+  if (!grid || !grid.clientHeight) return;
+  const gap = parseFloat(getComputedStyle(grid).gap);
+  const layout = trayLayout(grid.childElementCount, grid.clientWidth - 8, grid.clientHeight - 8, gap);
+  grid.style.gridTemplateColumns = `repeat(${layout.columns}, minmax(0, 1fr))`;
+  grid.style.gridAutoRows = `${layout.rowHeight}px`;
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   for (const card of app.querySelectorAll('.piece-card')) {
     const canvas = card.querySelector('canvas'), rect = canvas.getBoundingClientRect();
@@ -294,9 +435,11 @@ function paintTray() {
 }
 
 function renderGame() {
-  if (view.screen !== 'game' || view.level !== session.level.id) buildGame();
+  const entering = view.screen !== 'game' || view.level !== session.level.id;
+  if (entering) buildGame();
   app.querySelector('.game').classList.toggle('is-running', session.running);
   renderGameHead(); renderRoute(); renderDock(); renderTray();
+  if (entering) layoutBoard();
   const board = app.querySelector('.board-canvas');
   board.setAttribute('aria-label', session.placed.length ? `棋盘：${session.placed.map(p => `${p.id} 号，第 ${p.y + 1} 行第 ${p.x + 1} 列，${p.r * 90} 度`).join('；')}` : '空棋盘');
   view.boardDirty = true;
@@ -318,7 +461,7 @@ function renderWin() {
       <p class="win-sub">${d.label} · 顺利完赛</p>
     </section>
     <section class="win-card card">
-      <h1>漂亮，顺利通关！</h1>
+      <h1>挑战成功！</h1>
       <div class="stars" aria-label="${summary.stars} 星">${starIcons}</div>
       <div class="win-time"><span class="time">${clock(session.elapsed)}</span>${summary.tag ? `<span class="tag-pill${summary.place === 1 ? ' gold' : ''}">${summary.tag}</span>` : ''}</div>
       <dl class="stats">
@@ -369,22 +512,25 @@ function renderDialog() {
   const level = session.level;
   let title = '', body = '', actions = '';
   if (which === 'help') {
-    title = '一条路，刚刚好的顺序';
-    body = HELP.map(p => `<p>${p}</p>`).join('');
-    actions = `<button class="button primary" data-action="close">知道了</button>`;
+    title = '玩法说明';
+    body = HELP.map(([symbol, label, text]) => `<section class="guide">${icon(symbol)}<div><h3>${label}</h3><p>${text}</p></div></section>`).join('') +
+      '<details><summary>键盘快捷键</summary>数字选板（0 选 10 号），Enter 放置，方向键移动，R / E 顺时针转，Q 逆时针转，Delete 移回，Esc 取消选择，Ctrl / ⌘ + Z 撤销，H 提示。</details>';
+    actions = `${session.screen === 'game' ? '<button class="button outline" data-action="intro">分步引导</button>' : ''}<button class="button primary" data-action="close">知道了</button>`;
   } else if (which === 'rank') {
     const records = store.scores(level.id);
     title = `挑战 ${level.number} · 本机排行榜`;
     body = records.length ? `<ol class="rank-list">${records.slice(0, 10).map((r, i) => `<li><span class="rank-place${i < 3 ? ` top${i + 1}` : ''}">${i + 1}</span><b>${clock(r.millis)}</b><span>${r.moves} 步</span><span class="rank-tag${r.hints ? '' : ' clean'}">${r.hints ? '使用提示' : '独立完成'}</span></li>`).join('')}</ol>`
       : `<p class="empty">还没有成绩，完成一次训练就会记录。</p>`;
-    body += `<p class="note">成绩保存在本机浏览器里。</p>`;
+    body += `<p class="note">独立完成优先，再按用时和步数排序。仅保留本机前 10 名。</p>`;
     actions = `<button class="button primary" data-action="close">完成</button>`;
   } else if (which === 'settings') {
     title = '设置';
     const chip = (mode, label) => `<button class="chip${session.turnMode === mode ? ' is-on' : ''}" data-turn-mode="${mode}" aria-pressed="${session.turnMode === mode}">${label}</button>`;
-    body = `<h3>旋转按钮</h3><p>决定棋盘下方显示哪些旋转按钮；再点一次拼板时也按这个方向转。双向时再点为顺时针。</p>
+    body = `<h3>旋转按钮</h3><p>再次点按拼板时按所选方向旋转，双向模式默认顺时针。</p>
       <div class="chips">${chip('BOTH', '双向')}${chip('CLOCKWISE', '仅顺时针')}${chip('COUNTERCLOCKWISE', '仅逆时针')}</div>
-      <h3>进度</h3><button class="button danger-outline" data-action="confirm-clear">清除所有进度</button>`;
+      ${document.fullscreenEnabled ? `<h3>画面</h3><button class="button outline" data-fullscreen>${document.fullscreenElement ? '退出全屏' : '全屏游玩'}</button>` : ''}
+      <h3>进度</h3><p>${store.savedLocally ? '进度和成绩保存在当前浏览器。' : '本机存储暂不可用，本次进度可能无法保存。'}</p>
+      <button class="button danger-outline" data-action="confirm-clear">清除所有进度</button>`;
     actions = `<button class="button primary" data-action="close">完成</button>`;
   } else if (which === 'confirm-clear') {
     title = '清除所有进度？';
@@ -392,7 +538,7 @@ function renderDialog() {
     actions = `<button class="button outline" data-action="close">取消</button><button class="button danger" data-action="clear">清除</button>`;
   } else if (which === 'confirm-reset') {
     title = '重置本关？';
-    body = `<p>清空本关已摆放的拼板和起终点，重新开始这一关。本机最佳成绩会保留，也可以用撤销恢复。</p>`;
+    body = `<p>清空拼板和自选的起终点。用时和提示次数会保留，可用撤销恢复布局。</p>`;
     actions = `<button class="button outline" data-action="close">取消</button><button class="button danger" data-action="reset-confirmed">确认重置</button>`;
   } else if (which === 'start' || which === 'finish') {
     const finish = which === 'finish', current = finish ? session.chosenFinish : session.chosenStart;
@@ -402,10 +548,10 @@ function renderDialog() {
   } else if (which.startsWith('gate:')) {
     const letter = which.slice(5);
     title = `入口 ${letter}`;
-    body = `<p>将 ${letter} 设为起点或终点；两端可以使用同一入口。</p>`;
+    body = `<p>将 ${letter} 设为起点或终点，两端可以使用同一入口。</p>`;
     actions = `<button class="button outline" data-endpoint="${letter}" data-finish="false">设为起点</button><button class="button primary" data-endpoint="${letter}" data-finish="true">设为终点</button>`;
   }
-  dialog.innerHTML = `<form method="dialog" class="dialog-body"><header><h2>${title}</h2><button class="icon-button" value="cancel" aria-label="关闭">${icon('close')}</button></header><div class="dialog-content">${body}</div><footer>${actions}</footer></form>`;
+  dialog.innerHTML = `<form method="dialog" class="dialog-body"><header><h2 id="dialog-title">${title}</h2><button class="icon-button" value="cancel" aria-label="关闭">${icon('close')}</button></header><div class="dialog-content">${body}</div><footer>${actions}</footer></form>`;
   if (!dialog.open) dialog.showModal();
 }
 dialog.addEventListener('close', () => { if (session.dialog) session.closeDialog(); });
@@ -415,10 +561,12 @@ dialog.addEventListener('click', event => {
   if (!button) return;
   if (button.value === 'cancel') return;
   event.preventDefault();
+  if (button.hasAttribute('data-fullscreen')) { toggleFullscreen(); return; }
   if (button.dataset.turnMode) { session.chooseTurnMode(button.dataset.turnMode); return; }
   if (button.dataset.endpoint) { session.chooseEndpoint(button.dataset.endpoint, button.dataset.finish === 'true'); return; }
   const action = button.dataset.action;
   if (action === 'close') session.closeDialog();
+  else if (action === 'intro') { view.intro = 0; session.closeDialog(); }
   else if (action === 'confirm-clear') session.showDialog('confirm-clear');
   else if (action === 'clear') { session.closeDialog(); session.clearAllProgress(); announce('已清除所有进度'); }
   else if (action === 'reset-confirmed') { session.closeDialog(); session.reset(); }
@@ -426,7 +574,7 @@ dialog.addEventListener('click', event => {
 
 app.addEventListener('click', event => {
   const button = event.target.closest('button');
-  if (!button || button.disabled) return;
+  if (!button || button.disabled || view.gesture || !session.foreground) return;
   if (button.dataset.difficulty) { session.chooseDifficulty(button.dataset.difficulty); return; }
   if (button.dataset.level) { openLevel(rules.levels.find(l => l.id === Number(button.dataset.level))); return; }
   const id = session.selected;
@@ -440,6 +588,13 @@ app.addEventListener('click', event => {
     case 'hint': session.hint(); break;
     case 'reset': session.showDialog('confirm-reset'); break;
     case 'skip': session.finishRun(); break;
+    case 'intro-close': case 'intro-next': {
+      if (button.dataset.action === 'intro-next' && view.intro < INTRO.length - 1) view.intro++;
+      else { view.intro = null; store.dismissIntro(); }
+      renderIntro();
+      (app.querySelector('.intro:not([hidden]) [data-action=intro-next]') ?? app.querySelector('.board-canvas')).focus({ preventScroll: true });
+      break;
+    }
     case 'again': session.start(session.level); break;
     case 'next': { const next = session.winSummary().next; if (next) openLevel(next); else goHome(); break; }
   }
@@ -458,8 +613,29 @@ function signAt(point) {
   }
   return null;
 }
+function clearPreview() {
+  if (!view.preview) return;
+  view.preview = null;
+  drawOverlay();
+}
+function previewPlacement(event) {
+  const id = session.selected;
+  if (event.pointerType !== 'mouse' || event.buttons || session.running || view.gesture || id === null ||
+      session.placed.some(p => p.id === id)) return;
+  const point = localPoint(event);
+  const frame = view.camera.toFrame(point, TILE);
+  const x = Math.floor(frame[0] - .35), y = Math.floor(frame[1] - .35);
+  if (rules.hit(session.placed, x, y) || (session.level.solveEndpoints && signAt(point))) return clearPreview();
+  const candidate = rules.initialPlacement({ id, x, y, r: session.rotation });
+  if (!rules.fits(candidate)) return clearPreview();
+  if (candidate.x === view.preview?.x && candidate.y === view.preview.y && candidate.r === view.preview.r) return;
+  view.preview = candidate;
+  drawOverlay();
+}
 function boardPointerDown(event) {
-  if (session.running || view.gesture || !view.camera || event.button > 0) return;
+  if (!session.foreground || session.running || view.gesture || !view.camera || event.button > 0) return;
+  clearTimeout(view.autoRun);
+  clearPreview();
   event.preventDefault();
   const point = localPoint(event), frame = view.camera.toFrame(point, TILE);
   const x = Math.floor(frame[0] - .35), y = Math.floor(frame[1] - .35);
@@ -469,11 +645,11 @@ function boardPointerDown(event) {
   if (hit && !sign) view.gesture.wasSelected = pressTile(session, hit.id);
 }
 function trayPointerDown(event) {
-  if (session.running || view.gesture || event.button > 0) return;
+  if (!session.foreground || session.running || view.gesture || event.button > 0) return;
   event.preventDefault();
   const id = Number(event.currentTarget.dataset.piece);
-  const wasSelected = pressTile(session, id);
-  view.gesture = { kind: 'tray', pointerId: event.pointerId, start: [event.clientX, event.clientY], moved: false, id, wasSelected };
+  view.gesture = { kind: 'tray', pointerId: event.pointerId, start: [event.clientX, event.clientY], moved: false, id };
+  view.gesture.wasSelected = pressTile(session, id);
 }
 function beginDrag(gesture, event) {
   if (gesture.kind === 'board') {
@@ -501,24 +677,22 @@ function endGesture(event, cancelled = false) {
   view.gesture = null;
   const drag = view.drag;
   if (drag) {
+    if (!cancelled && event) updateDrag(event);
     view.drag = null;
     app.querySelector('.game')?.classList.remove('is-dragging');
     if (!cancelled) {
       const candidate = dropCandidate(drag.piece, drag.frame, drag.grab);
       if (drag.problem) { session.message = drag.over ? `${drag.problem}，已保留原位` : '未放入棋盘，已保留原位'; session.changed(); }
-      else {
-        const current = session.placed.find(p => p.id === candidate.id);
-        if (!current || current.x !== candidate.x || current.y !== candidate.y || current.r !== candidate.r) session.placePiece(candidate);
-        else session.changed();
-      }
+      else session.placePiece(candidate);
     } else session.changed();
     drawOverlay();
     return;
   }
-  if (cancelled || gesture.moved) return;
+  if (cancelled || gesture.moved) { scheduleAutoRun(); return; }
   if (gesture.kind === 'tray') releaseRackTap(session, gesture.id, gesture.wasSelected);
   else if (gesture.sign && !session.running) session.showDialog(`gate:${gesture.sign}`);
   else releaseBoardTap(session, gesture.hit, gesture.wasSelected, gesture.x, gesture.y, onEntryLetter(rules, gesture.frame[0], gesture.frame[1]));
+  scheduleAutoRun();
 }
 window.addEventListener('pointermove', event => {
   const gesture = view.gesture;
@@ -531,17 +705,35 @@ window.addEventListener('pointermove', event => {
 }, { passive: false });
 window.addEventListener('pointerup', event => { if (view.gesture && event.pointerId === view.gesture.pointerId) endGesture(event); });
 window.addEventListener('pointercancel', event => { if (view.gesture && event.pointerId === view.gesture.pointerId) endGesture(event, true); });
+window.addEventListener('blur', () => { if (view.gesture) endGesture(null, true); });
 
 document.addEventListener('keydown', event => {
-  if (session.screen !== 'game' || session.dialog || session.running || event.altKey) return;
+  if (!session.foreground || session.dialog || session.running || view.gesture || event.altKey) return;
+  if (session.screen === 'home' && event.target.matches?.('[role=tab]')) {
+    const tabs = rules.difficulties, index = tabs.findIndex(d => d.id === session.selectedDifficultyId);
+    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (next !== undefined) {
+      event.preventDefault();
+      session.chooseDifficulty(tabs[(next + tabs.length) % tabs.length].id);
+    }
+    return;
+  }
+  if (session.screen !== 'game') return;
   if (event.target.closest?.('input, textarea')) return;
   const id = session.selected, key = event.key;
   const command = event.metaKey || event.ctrlKey;
   if (command && key.toLowerCase() === 'z') { session.undo(); event.preventDefault(); return; }
   if (command) return;
+  if (key.toLowerCase() === 'h') { session.hint(); event.preventDefault(); return; }
+  if (key === 'Escape') { session.clearSelection(); return; }
   const pieces = session.level.requiredPieces;
   const digit = key === '0' ? 10 : Number(key);
-  if (Number.isInteger(digit) && digit >= 1 && pieces.includes(digit)) { session.select(digit); event.preventDefault(); return; }
+  if (Number.isInteger(digit) && digit >= 1 && pieces.includes(digit)) {
+    session.select(digit);
+    app.querySelector('.board-canvas').focus({ preventScroll: true });
+    event.preventDefault();
+    return;
+  }
   if (id === null) return;
   const placed = session.placed.some(p => p.id === id);
   const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -549,8 +741,7 @@ document.addEventListener('keydown', event => {
   else if (key === 'r' || key === 'e' || key === 'R' || key === 'E') session.rotatePiece(id, 1);
   else if (key === 'q' || key === 'Q') session.rotatePiece(id, -1);
   else if ((key === 'Delete' || key === 'Backspace') && placed) { session.removePiece(id); event.preventDefault(); }
-  else if (key === 'h' || key === 'H') session.hint();
-  else if (key === 'Enter' && !placed) {
+  else if (key === 'Enter' && !placed && !event.target.closest?.('button')) {
     for (let y = 0; y < 4; y++) for (let x = 0; x < 5; x++) if (!rules.hit(session.placed, x, y) && rules.fits(rules.initialPlacement({ id, x, y, r: session.rotation }))) { session.place(x, y); return; }
   }
 });
@@ -558,38 +749,68 @@ document.addEventListener('keydown', event => {
 function drawOverlay() {
   const canvas = app.querySelector('.overlay-canvas');
   if (!canvas || !view.camera) return;
-  renderOverlay(canvas, view.camera, view.dpr, session, textures, horse, view.drag && view.drag.over ? view.drag : null);
+  renderOverlay(canvas, view.camera, view.dpr, session, textures, horse, view.drag?.over ? view.drag : null, view.preview);
 }
 
 function scheduleAutoRun() {
   clearTimeout(view.autoRun);
-  if (!session.canAutoRun() || view.drag || !session.trace()) return;
+  if (!session.canAutoRun() || view.gesture || !session.trace()) return;
   view.autoRun = setTimeout(() => {
-    if (!view.drag && session.beginRunIfSolved()) { view.lastFrame = performance.now(); announce('路线正确！马儿出发了'); }
+    if (!view.gesture && session.beginRunIfSolved()) {
+      view.lastFrame = performance.now();
+      if (reducedMotion.matches) session.finishRun();
+      else announce('路线正确！马儿出发了');
+    }
   }, AUTO_RUN_DELAY);
 }
 
+function focusSelector() {
+  const el = document.activeElement;
+  if (el.matches('[role=tab]')) return '[role=tab][aria-selected=true]';
+  if (el.dataset.piece) return `[data-piece="${el.dataset.piece}"]`;
+  if (el.dataset.action) return `[data-action="${el.dataset.action}"]`;
+  return null;
+}
+
 function render() {
+  const changedScreen = view.screen !== session.screen || view.level !== session.level.id;
+  const focus = !changedScreen && focusSelector();
+  if (changedScreen) {
+    boardObserver.disconnect();
+    trayObserver.disconnect();
+    view.preview = view.gesture = view.drag = null;
+    window.scrollTo(0, 0);
+  } else clearPreview();
+  if (session.dialog && !dialog.open) view.dialogTrigger = focus;
   if (session.screen === 'home') { renderHome(); }
   else if (session.screen === 'game') renderGame();
   else if (view.screen !== 'win' || view.level !== session.level.id) renderWin();
   view.screen = session.screen; view.level = session.level.id;
   document.title = session.screen === 'home' ? 'RacingClub · 马术训练场' : `挑战 ${session.level.number} · RacingClub`;
+  const turnMode = document.activeElement.dataset.turnMode;
   renderDialog();
+  if (dialog.open) {
+    if (turnMode) dialog.querySelector('.chip.is-on')?.focus();
+  } else {
+    const target = view.dialogTrigger || focus;
+    if (target && !changedScreen) app.querySelector(target)?.focus({ preventScroll: true });
+    view.dialogTrigger = null;
+  }
   scheduleAutoRun();
 }
 session.subscribe(render);
 
 function frame(now) {
-  if (session.screen === 'game') {
+  if (session.screen === 'game' && session.foreground) {
     if (view.boardDirty && view.camera) {
       view.boardDirty = false;
       renderBoard(app.querySelector('.board-canvas'), view.camera, view.dpr, session, textures, fence, view.drag?.ghost ?? null);
     }
     const text = app.querySelector('.clock-text');
-    if (text) text.textContent = clock(session.running ? session.elapsed : session.time());
+    const time = clock(session.running ? session.elapsed : session.time());
+    if (text && text.textContent !== time) text.textContent = time;
     if (session.running) {
-      if (session.foreground) session.runProgress = Math.min(1, session.runProgress + Math.min(now - view.lastFrame, 100) / (session.activeRoute.length * RUN_MS_PER_STEP));
+      session.runProgress = Math.min(1, session.runProgress + Math.max(0, Math.min(now - view.lastFrame, 100)) / (session.activeRoute.length * RUN_MS_PER_STEP));
       drawOverlay();
       updateMeter();
       const { crossed } = crossingFeedback(rules, session.activeRoute, session.runProgress);
@@ -602,6 +823,8 @@ function frame(now) {
 }
 
 const initial = routeLevel();
+session.foreground = !document.hidden && !tooNarrow.matches;
 if (initial) session.start(initial); else render();
+updateVisibility();
 requestAnimationFrame(frame);
 window.racingClub = { session, rules, view };

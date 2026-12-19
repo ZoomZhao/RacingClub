@@ -21,7 +21,7 @@ class Rules(val pieces:Map<Int,Piece>,val gates:Map<String,Point>,val levels:Lis
     fun fits(p:Placement):Boolean {
         if(p.id !in pieces || p.r !in 0..3)return false
         val(w,h)=dimensions(p.r)
-        return p.x>=0&&p.y>=0&&p.x+w<=5&&p.y+h<=4
+        return p.x>=0&&p.y>=0&&p.x<=5-w&&p.y<=4-h
     }
     fun overlaps(p:Placement,o:Placement):Boolean {
         val(w,h)=dimensions(p.r);val(ow,oh)=dimensions(o.r)
@@ -36,7 +36,7 @@ class Rules(val pieces:Map<Int,Piece>,val gates:Map<String,Point>,val levels:Lis
      *  Kotlin's remainder keeps the sign, so folding it into 0..3 would turn -1 into 3. */
     fun turnedInside(p:Placement,quarterTurns:Int):Placement {
         val sign=if(quarterTurns>=0)1 else -1
-        val turns=kotlin.math.abs(quarterTurns)%4
+        val turns=kotlin.math.abs(quarterTurns%4)
         var cur=p
         repeat(turns){cur=quarterAboutCorner(cur,sign)}
         return cur
@@ -130,7 +130,7 @@ class Rules(val pieces:Map<Int,Piece>,val gates:Map<String,Point>,val levels:Lis
 interface LeaderboardRepository {fun list(level:Int):List<Score>;fun save(score:Score)}
 
 /** Raw saved progress. The session validates pieces and gates before using it. */
-data class SavedProgress(val placed:List<Placement>,val moves:Int,val hints:Int,val elapsed:Long,val start:String,val finish:String,val finished:Boolean)
+data class SavedProgress(val placed:List<Placement>,val moves:Int,val hints:Int,val elapsed:Long,val start:String,val finish:String,val finished:Boolean,val updatedAt:Long=0)
 /** Which quarter-turn buttons appear beside a selected tile. */
 enum class TurnMode { BOTH, CLOCKWISE, COUNTERCLOCKWISE }
 

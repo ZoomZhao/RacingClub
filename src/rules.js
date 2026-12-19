@@ -181,10 +181,10 @@ export function horsePose(rules, route, progress) {
   const before = onRoute(cursor - .025), after = onRoute(cursor + .025);
   const length = Math.max(Math.hypot(after[0] - before[0], after[1] - before[1]), .0001);
   const direction = [(after[0] - before[0]) / length, (after[1] - before[1]) / length];
-  const path = rules.road(step), along = step.from === path.from ? cursor % 1 : 1 - cursor % 1;
+  const path = rules.road(step);
   const jumpAt = path.jumpAt ?? .5;
-  const jump = step.jump !== null ? Math.sin(Math.PI * Math.max(0, 1 - Math.abs(along - jumpAt) * 8)) : 0;
-  const fromRail = along - jumpAt;
+  const fromRail = cursor % 1 - (step.from === path.from ? jumpAt : 1 - jumpAt);
+  const jump = step.jump !== null ? Math.cos(Math.PI / 2 * Math.min(1, Math.abs(fromRail) * 8)) : 0;
   const jumpPhase = step.jump !== null && Math.abs(fromRail) < JUMP_WINDOW ? (fromRail + JUMP_WINDOW) / (2 * JUMP_WINDOW) : null;
   return { at, direction, jump, stride: (cursor * 3) % 1, jumpPhase };
 }
@@ -306,40 +306,83 @@ export function courseRows(nodeCount, width, minBadge = 22) {
   });
 }
 
-const isCount = value => Number.isInteger(value) && value >= 0;
+const isCount = value => Number.isSafeInteger(value) && value >= 0;
 const isPlacement = p => p && typeof p === 'object' && [p.id, p.x, p.y, p.r].every(Number.isInteger);
+const isRecord = value => value && typeof value === 'object' && !Array.isArray(value);
+const compareScores = (first, second) => Number(first.hints > 0) - Number(second.hints > 0)
+  || first.millis - second.millis || first.moves - second.moves;
+const legacyKey = 'racingclub.web.v1';
+const currentKey = 'racingclub.web.v2';
 
-export function createStore(backing, storageKey = 'racingclub.web.v1') {
-  let data = { progress: {}, completed: {}, scores: {}, turnMode: 'BOTH' };
+export function createStore(backing, storageKey = currentKey) {
+  const data = { version: 2, progress: {}, completed: {}, scores: {}, turnMode: 'BOTH', introSeen: false };
+  let migrating = false;
+  let writable = !!backing;
+  let savedLocally = writable;
   try {
-    const parsed = JSON.parse(backing?.getItem(storageKey) ?? 'null');
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      for (const name of ['progress', 'completed', 'scores']) if (parsed[name] && typeof parsed[name] === 'object' && !Array.isArray(parsed[name])) data[name] = parsed[name];
+    const current = backing?.getItem(storageKey);
+    const legacy = current == null && storageKey === currentKey ? backing?.getItem(legacyKey) : null;
+    const parsed = JSON.parse(current ?? legacy ?? 'null');
+    migrating = legacy != null && isRecord(parsed);
+    if (current != null && (!isRecord(parsed) || parsed.version > data.version)) writable = savedLocally = false;
+    if (isRecord(parsed)) {
+      for (const name of ['progress', 'completed', 'scores']) if (isRecord(parsed[name])) data[name] = parsed[name];
       if (TURN_MODES.includes(parsed.turnMode)) data.turnMode = parsed.turnMode;
+      data.introSeen = parsed.introSeen === true;
+      if (migrating) {
+        for (const [level, progress] of Object.entries(data.progress)) {
+          if (progress?.finished === true && data.completed[level] === undefined) data.completed[level] = true;
+        }
+      }
     }
-  } catch { }
-  for (const [level, list] of Object.entries(data.scores)) {
-    data.scores[level] = Array.isArray(list) ? list.filter(s => s && typeof s === 'object' && Number(s.level) === Number(level) && isCount(s.millis) && isCount(s.moves) && isCount(s.hints)) : [];
+  } catch {
+    writable = savedLocally = false;
   }
-  const persist = () => { try { backing?.setItem(storageKey, JSON.stringify(data)); } catch { } };
+  for (const [level, list] of Object.entries(data.scores)) {
+    data.scores[level] = Array.isArray(list) ? list.filter(score => isRecord(score) && Number(score.level) === Number(level)
+      && isCount(score.millis) && isCount(score.moves) && isCount(score.hints)).sort(compareScores).slice(0, 10) : [];
+  }
+  function persist() {
+    if (!writable) return;
+    try {
+      const encoded = JSON.stringify(data);
+      backing.setItem(storageKey, encoded);
+      savedLocally = backing.getItem(storageKey) === encoded;
+      if (migrating && !savedLocally) backing.removeItem?.(storageKey);
+      if (migrating && savedLocally) {
+        migrating = false;
+        backing.removeItem?.(legacyKey);
+      }
+    } catch { savedLocally = false; }
+  }
+  if (migrating) persist();
   return {
+    get savedLocally() { return savedLocally; },
+    get introSeen() { return data.introSeen; },
+    dismissIntro() { data.introSeen = true; persist(); },
     load(level) {
       const saved = data.progress[level];
-      if (!saved || typeof saved !== 'object') return null;
+      if (!isRecord(saved)) return null;
       return {
         placed: Array.isArray(saved.placed) ? saved.placed.filter(isPlacement) : [],
         moves: isCount(saved.moves) ? saved.moves : 0, hints: isCount(saved.hints) ? saved.hints : 0,
         elapsed: isCount(saved.elapsed) ? saved.elapsed : 0,
+        updatedAt: isCount(saved.updatedAt) ? saved.updatedAt : 0,
         start: typeof saved.start === 'string' ? saved.start : '', finish: typeof saved.finish === 'string' ? saved.finish : '',
         finished: saved.finished === true,
       };
     },
-    save(level, progress) { data.progress[level] = progress; persist(); },
+    save(level, progress, score) {
+      data.progress[level] = progress;
+      if (score) {
+        data.completed[level] = true;
+        data.scores[level] = [...(data.scores[level] ?? []), score].sort(compareScores).slice(0, 10);
+      }
+      persist();
+    },
     completed: level => data.completed[level] === true,
-    markCompleted(level) { data.completed[level] = true; persist(); },
     clearAll() { data.progress = {}; data.completed = {}; persist(); },
-    scores: level => [...(data.scores[level] ?? [])].sort((a, b) => a.millis - b.millis || a.moves - b.moves || a.timestamp - b.timestamp),
-    saveScore(score) { (data.scores[score.level] ??= []).push(score); persist(); },
+    scores: level => [...(data.scores[level] ?? [])],
     get turnMode() { return data.turnMode; },
     set turnMode(mode) { if (TURN_MODES.includes(mode)) { data.turnMode = mode; persist(); } },
   };
@@ -351,7 +394,8 @@ export class GameSession {
     this.level = rules.levels[0]; this.screen = 'home'; this.placed = []; this.selected = null; this.rotation = 0;
     this.moves = 0; this.hints = 0; this.message = ''; this.running = false; this.dialog = ''; this.elapsed = 0;
     this.started = null; this.history = []; this.activeRoute = []; this.chosenStart = ''; this.chosenFinish = '';
-    this.selectedDifficultyId = rules.difficulties[0]?.id ?? ''; this.runProgress = 0; this.foreground = true;
+    this.selectedDifficultyId = this.recommendedLevel()?.difficultyId ?? rules.difficulties[0]?.id ?? '';
+    this.runProgress = 0; this.foreground = true;
     this.listeners = new Set();
   }
   get turnMode() { return this.store.turnMode; }
@@ -360,17 +404,30 @@ export class GameSession {
   difficulty(level = this.level) { return this.rules.difficulties.find(d => d.id === level.difficultyId); }
   get startGate() { return this.level.start || this.chosenStart; }
   get finishGate() { return this.level.finish || this.chosenFinish; }
-  solved(id) { return this.store.completed(id) || this.store.scores(id).length > 0; }
-  inProgress(id) { const saved = this.store.load(id); return !!saved && !saved.finished && saved.placed.length > 0; }
+  // Scores outlive a progress reset. Only the completion flag counts toward the course.
+  solved(id) { return this.store.completed(id); }
+  inProgress(id) {
+    const saved = this.store.load(id);
+    if (!saved || saved.finished) return false;
+    const level = this.rules.levels.find(l => l.id === id);
+    return !!level && (saved.placed.some(p => level.sequence.includes(p.id) && this.rules.fits(p))
+      || level.solveEndpoints && (this.rules.gates.has(saved.start) || this.rules.gates.has(saved.finish)));
+  }
+  recommendedLevel(difficultyId) {
+    const levels = this.rules.levels.filter(l => !difficultyId || l.difficultyId === difficultyId);
+    const pending = levels.filter(l => this.inProgress(l.id));
+    pending.sort((a, b) => this.store.load(b.id).updatedAt - this.store.load(a.id).updatedAt);
+    return pending[0] ?? levels.find(l => !this.solved(l.id)) ?? levels[0];
+  }
   best(id) { return this.store.scores(id)[0] ?? null; }
   time() { return this.elapsed + (this.started === null ? 0 : this.now() - this.started); }
   pause() { if (this.started !== null) { this.elapsed += this.now() - this.started; this.started = null; } this.save(); }
   resume() { if (this.foreground && this.screen === 'game' && !this.running && !this.dialog && this.started === null) this.started = this.now(); }
   enterBackground() { this.foreground = false; this.pause(); this.changed(); }
   enterForeground() { this.foreground = true; this.resume(); this.changed(); }
-  save() {
+  save(score) {
     if (this.screen === 'home') return;
-    this.store.save(this.level.id, { placed: this.placed, moves: this.moves, hints: this.hints, elapsed: Math.round(this.time()), start: this.chosenStart, finish: this.chosenFinish, finished: this.running || this.screen === 'win' });
+    this.store.save(this.level.id, { placed: this.placed, moves: this.moves, hints: this.hints, elapsed: Math.round(this.time()), updatedAt: this.wallClock(), start: this.chosenStart, finish: this.chosenFinish, finished: this.running || this.screen === 'win' }, score);
   }
   start(level) {
     this.pause();
@@ -379,8 +436,8 @@ export class GameSession {
     if (saved && !saved.finished) {
       for (const p of saved.placed) if (level.sequence.includes(p.id) && this.rules.fits(p)) this.placed = [...this.placed.filter(o => o.id !== p.id), { id: p.id, x: p.x, y: p.y, r: p.r }];
       this.moves = saved.moves; this.hints = saved.hints; this.elapsed = saved.elapsed;
-      this.chosenStart = this.rules.gates.has(saved.start) ? saved.start : '';
-      this.chosenFinish = this.rules.gates.has(saved.finish) ? saved.finish : '';
+      this.chosenStart = level.solveEndpoints && this.rules.gates.has(saved.start) ? saved.start : '';
+      this.chosenFinish = level.solveEndpoints && this.rules.gates.has(saved.finish) ? saved.finish : '';
     }
     this.selected = level.requiredPieces.find(id => !this.placed.some(p => p.id === id)) ?? null;
     this.rotation = 0; this.message = '';
@@ -389,7 +446,7 @@ export class GameSession {
   home() { this.pause(); Object.assign(this, { screen: 'home', running: false, runProgress: 0, dialog: '' }); this.changed(); }
   chooseDifficulty(id) { if (this.rules.difficulties.some(d => d.id === id)) { this.selectedDifficultyId = id; this.changed(); } }
   select(id) {
-    if (this.running) return;
+    if (this.running || !this.level.requiredPieces.includes(id)) return;
     const p = this.placed.find(o => o.id === id);
     if (p) {
       this.rotation = p.r;
@@ -400,8 +457,12 @@ export class GameSession {
   clearSelection() { if (this.running) return; this.selected = null; this.rotation = 0; this.changed(); }
   remember() { this.history.push({ placed: this.placed, moves: this.moves, hints: this.hints, start: this.chosenStart, finish: this.chosenFinish }); }
   placePiece(p) {
-    if (this.running) return false;
+    if (this.running || !this.level.requiredPieces.includes(p.id)) return false;
     if (!this.rules.fits(p)) { this.message = '超出棋盘边界，已保留原位'; this.changed(); return false; }
+    if (this.placed.some(o => o.id === p.id && o.x === p.x && o.y === p.y && o.r === p.r)) {
+      this.select(p.id);
+      return true;
+    }
     this.remember();
     this.placed = [...this.placed.filter(o => o.id !== p.id), { id: p.id, x: p.x, y: p.y, r: p.r }];
     this.selected = p.id; this.rotation = p.r; this.moves++; this.message = '';
@@ -506,23 +567,22 @@ export class GameSession {
   canAutoRun() { return this.screen === 'game' && !this.running && !this.dialog && this.foreground; }
   beginRun(route) {
     if (!this.canAutoRun() || !route?.length) return false;
-    this.pause();
-    this.elapsed = Math.round(this.elapsed);
+    this.elapsed = Math.round(this.time());
+    this.started = null;
     this.running = true; this.runProgress = 0; this.activeRoute = route; this.message = ''; this.selected = null;
     if (this.level.solveEndpoints) { this.chosenStart = this.rules.endpoint(route, false) ?? this.chosenStart; this.chosenFinish = this.rules.endpoint(route, true) ?? this.chosenFinish; }
-    this.store.saveScore({ level: this.level.id, millis: this.elapsed, moves: this.moves, hints: this.hints, timestamp: this.wallClock() });
-    this.store.markCompleted(this.level.id);
-    this.save(); this.changed(); return true;
+    this.lastScore = { level: this.level.id, millis: this.elapsed, moves: this.moves, hints: this.hints, timestamp: this.wallClock() };
+    this.save(this.lastScore); this.changed(); return true;
   }
   beginRunIfSolved() { if (!this.canAutoRun()) return false; const route = this.trace(); return !!route && this.beginRun(route); }
   finishRun() { if (!this.running) return; this.running = false; this.runProgress = 1; this.screen = 'win'; this.save(); this.changed(); }
-  showDialog(which) { if (this.running && which !== 'help') return; this.pause(); this.dialog = which; this.changed(); }
+  showDialog(which) { if (this.running) return; this.pause(); this.dialog = which; this.changed(); }
   closeDialog() { if (!this.dialog) return; this.dialog = ''; this.resume(); this.changed(); }
   coveredCount() { return this.placed.filter(p => this.rules.coveredBy(p, this.placed).length).length; }
   winSummary() {
     const records = this.store.scores(this.level.id);
-    const place = records.findIndex(r => r.millis === this.elapsed && r.moves === this.moves) + 1;
-    const tag = place === 1 && records.length > 1 ? '新纪录' : records.length <= 1 ? '首次通关' : place > 0 ? `第 ${place} 名` : '';
+    const place = records.indexOf(this.lastScore) + 1;
+    const tag = place === 1 && records.length > 1 ? '新纪录' : records.length === 1 ? '首次通关' : place > 0 ? `第 ${place} 名` : '已完赛';
     return { records, place, tag, stars: stars(this.hints, this.level.requiredPieces.length), next: this.rules.levels.find(l => l.id > this.level.id) ?? null };
   }
 }

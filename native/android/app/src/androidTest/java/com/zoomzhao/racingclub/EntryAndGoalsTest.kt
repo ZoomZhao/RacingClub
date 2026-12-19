@@ -51,7 +51,8 @@ class EntryAndGoalsTest {
         val banner=requireNotNull(nodes["障碍顺序"])
         assertFalse("Goals must not scroll",banner.scrollable)
         val names=listOf("目标起点","目标终点")+l.sequence.mapIndexed{i,id->"目标 ${i+1}：${id}号"}
-        for(name in names){val n=requireNotNull(nodes[name]);assertTrue("Full goal $name in level ${l.id}",banner.bounds.contains(n.bounds));assertTrue("Legible goal $name",n.bounds.width()>=42&&n.bounds.height()>=42)}
+        val minimum=16*instrumentation.targetContext.resources.displayMetrics.density
+        for(name in names){val n=requireNotNull(nodes[name]);assertTrue("Full goal $name in level ${l.id}",banner.bounds.contains(n.bounds));assertTrue("Legible goal $name",n.bounds.width()>=minimum&&n.bounds.height()>=minimum)}
         val screen=Rect(0,0,device.displayWidth,device.displayHeight)
         assertTrue(screen.contains(banner.bounds));assertTrue(screen.contains(requireNotNull(nodes["棋盘"]).bounds))
     }
@@ -98,7 +99,7 @@ class EntryAndGoalsTest {
                 val label=device.findObject(By.text(d.label)).visibleBounds
                 assertTrue("Rank and large label must not overlap",rank.bottom<=label.top+2)
             }
-            assertFalse("No help on narrow home",device.hasObject(By.desc("玩法")))
+            assertTrue("Help remains available on narrow home",device.hasObject(By.desc("玩法")))
             assertTrue(device.takeScreenshot(File(dir,"53-home-large-font.png")))
         }
         File(dir,"goals-visibility-report.json").writeText(JSONObject().put("passed",true).put("levels",rows).put("largeFontScale",1.35).put("narrowWidthDp",620).toString(2))

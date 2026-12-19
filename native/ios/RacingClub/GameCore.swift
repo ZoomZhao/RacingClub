@@ -24,7 +24,7 @@ struct GameData:Decodable {
  func rotate(_ p:[Double],_ r:Int)->[Double] {switch r {case 1:return[1-p[1],p[0]];case 2:return[2-p[0],1-p[1]];case 3:return[p[1],2-p[0]];default:return p}}
  func dimensions(_ r:Int)->(Int,Int) {r%2==0 ? (2,1):(1,2)}
  func ports(_ p:Placement)->[[Double]] {pieces.first{$0.id==p.id}!.ports.map{let q=rotate($0,p.r);return[q[0]+Double(p.x),q[1]+Double(p.y)]}}
- func fits(_ p:Placement)->Bool {guard pieces.contains(where:{$0.id==p.id}),(0...3).contains(p.r)else{return false};let(w,h)=dimensions(p.r);return p.x>=0 && p.y>=0 && p.x+w<=5 && p.y+h<=4}
+ func fits(_ p:Placement)->Bool {guard pieces.contains(where:{$0.id==p.id}),(0...3).contains(p.r)else{return false};let(w,h)=dimensions(p.r);return p.x>=0 && p.y>=0 && p.x<=5-w && p.y<=4-h}
  func overlaps(_ p:Placement,_ o:Placement)->Bool {let(w,h)=dimensions(p.r),(ow,oh)=dimensions(o.r);return p.id != o.id && p.x<o.x+ow && o.x<p.x+w && p.y<o.y+oh && o.y<p.y+h}
  func hasOverlap(_ all:[Placement])->Bool {all.enumerated().contains{i,p in all.dropFirst(i+1).contains{overlaps(p,$0)}}}
  /// Quarter-turn about a corner of the tile's own cells, not a point in its
@@ -35,7 +35,7 @@ struct GameData:Decodable {
  /// Swift's remainder keeps the sign, so folding it into 0..<4 would turn -1 into 3.
  func turnedInside(_ p:Placement,_ turns:Int)->Placement {
   let sign=turns>=0 ? 1:-1
-  let steps=abs(turns)%4
+  let steps=abs(turns%4)
   var cur=p
   if steps>0{for _ in 0..<steps{cur=quarterAboutCorner(cur,sign)}}
   return cur
@@ -105,24 +105,56 @@ protocol LeaderboardRepository:AnyObject {func list(level:Int)->[Score];func sav
 /// Scores are decoded once; reads come from memory and only writes touch UserDefaults.
 final class LocalLeaderboard:LeaderboardRepository {
  private let defaults:UserDefaults;private let key="scores-v1";private var scores:[Score]
- init(defaults:UserDefaults = .standard){self.defaults=defaults;scores=defaults.data(forKey:key).flatMap{try?JSONDecoder().decode([Score].self,from:$0)} ?? []}
+ init(defaults:UserDefaults = .standard){
+  self.defaults=defaults
+  let rows=defaults.data(forKey:key).flatMap{try? JSONSerialization.jsonObject(with:$0) as? [Any]} ?? []
+  scores=rows.compactMap{row in
+   guard JSONSerialization.isValidJSONObject(row),let bytes=try? JSONSerialization.data(withJSONObject:row),
+         let score=try? JSONDecoder().decode(Score.self,from:bytes),score.level>0,score.millis>=0,score.moves>=0,score.hints>=0 else{return nil}
+   return score
+  }
+ }
  func list(level:Int)->[Score] {Array(scores.filter{$0.level==level}.sorted{a,b in if(a.hints==0) != (b.hints==0){return a.hints==0};if a.millis != b.millis{return a.millis<b.millis};return a.moves<b.moves}.prefix(10))}
  func save(_ score:Score) {scores.append(score);scores=scores.filter{$0.level != score.level}+list(level:score.level);if let d=try?JSONEncoder().encode(scores){defaults.set(d,forKey:key)}}
 }
-struct ProgressRecord:Codable,Equatable {let placed:[Placement];let moves:Int;let hints:Int;let elapsed:Double;let finished:Bool;let start:String?;let finish:String?}
+struct ProgressRecord:Codable,Equatable {
+ let placed:[Placement];let moves:Int;let hints:Int;let elapsed:Double;let finished:Bool;let start:String?;let finish:String?
+ var updatedAt:Double = 0
+ var hasProgress:Bool {!finished && (!placed.isEmpty || !(start ?? "").isEmpty || !(finish ?? "").isEmpty)}
+ enum CodingKeys:String,CodingKey {case placed,moves,hints,elapsed,finished,start,finish,updatedAt}
+ init(placed:[Placement],moves:Int,hints:Int,elapsed:Double,finished:Bool,start:String?,finish:String?,updatedAt:Double = 0){self.placed=placed;self.moves=moves;self.hints=hints;self.elapsed=elapsed;self.finished=finished;self.start=start;self.finish=finish;self.updatedAt=updatedAt}
+ init(from decoder:Decoder)throws {let c=try decoder.container(keyedBy:CodingKeys.self);placed=try c.decode([Placement].self,forKey:.placed);moves=try c.decode(Int.self,forKey:.moves);hints=try c.decode(Int.self,forKey:.hints);elapsed=try c.decode(Double.self,forKey:.elapsed);finished=try c.decode(Bool.self,forKey:.finished);start=try c.decodeIfPresent(String.self,forKey:.start);finish=try c.decodeIfPresent(String.self,forKey:.finish);updatedAt=try c.decodeIfPresent(Double.self,forKey:.updatedAt) ?? 0}
+}
 enum TurnMode:String {case both,cw,ccw
  var actions:[Int] {switch self {case .cw:return [1,0];case .ccw:return [-1,0];case .both:return [-1,1,0]}}
 }
 protocol ProgressStore:AnyObject {func load(level:Int)->ProgressRecord?;func save(_ record:ProgressRecord,level:Int);var inProgressLevels:Set<Int> {get};func clearAll()}
+protocol CompletionStore:AnyObject {var completedLevels:Set<Int> {get};func markCompleted(_ level:Int)}
 /// Keeps an in-memory summary for the home grid; per-level records stay in UserDefaults.
-final class UserDefaultsProgressStore:ProgressStore {
+final class UserDefaultsProgressStore:ProgressStore,CompletionStore {
  private let defaults:UserDefaults;private let levelIds:[Int];private(set) var inProgressLevels:Set<Int>=[]
- init(defaults:UserDefaults = .standard,levels:[Int]){self.defaults=defaults;levelIds=levels;inProgressLevels=Set(levels.filter{id in decode(id).map{!$0.finished && !$0.placed.isEmpty} ?? false})}
- private func decode(_ level:Int)->ProgressRecord? {defaults.data(forKey:"level-\(level)").flatMap{try?JSONDecoder().decode(ProgressRecord.self,from:$0)}}
+ private(set) var completedLevels:Set<Int>=[]
+ init(defaults:UserDefaults = .standard,levels:[Int]){
+  self.defaults=defaults;levelIds=levels
+  completedLevels=Set(defaults.array(forKey:"completed-v2") as? [Int] ?? []).intersection(levels)
+  for id in levels {if let p=decode(id){if p.finished{completedLevels.insert(id)};if p.hasProgress{inProgressLevels.insert(id)}}}
+  defaults.set(Array(completedLevels),forKey:"completed-v2")
+ }
+ private func decode(_ level:Int)->ProgressRecord? {
+  let key="level-v2-\(level)"
+  if let bytes=defaults.data(forKey:key){return try? JSONDecoder().decode(ProgressRecord.self,from:bytes)}
+  guard let old=defaults.data(forKey:"level-\(level)"),let record=try? JSONDecoder().decode(ProgressRecord.self,from:old),let bytes=try? JSONEncoder().encode(record) else{return nil}
+  defaults.set(bytes,forKey:key)
+  if defaults.data(forKey:key).flatMap({try? JSONDecoder().decode(ProgressRecord.self,from:$0)}) != record {
+   defaults.removeObject(forKey:key)
+  }
+  return record
+ }
  func load(level:Int)->ProgressRecord? {decode(level)}
  func save(_ record:ProgressRecord,level:Int){
-  if let d=try?JSONEncoder().encode(record){defaults.set(d,forKey:"level-\(level)")}
-  if !record.finished && !record.placed.isEmpty{inProgressLevels.insert(level)}else{inProgressLevels.remove(level)}
+  if let d=try?JSONEncoder().encode(record){defaults.set(d,forKey:"level-v2-\(level)")}
+  if record.hasProgress{inProgressLevels.insert(level)}else{inProgressLevels.remove(level)}
  }
- func clearAll(){for id in levelIds{defaults.removeObject(forKey:"level-\(id)")};inProgressLevels=[]}
+ func markCompleted(_ level:Int){completedLevels.insert(level);defaults.set(Array(completedLevels),forKey:"completed-v2")}
+ func clearAll(){for id in levelIds{defaults.removeObject(forKey:"level-\(id)");defaults.removeObject(forKey:"level-v2-\(id)")};inProgressLevels=[];completedLevels=[];defaults.set([Int](),forKey:"completed-v2")}
 }

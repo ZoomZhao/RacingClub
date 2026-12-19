@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#254c3b">
   <meta name="description" content="转动拼板，连接路线，带马儿依次跃过障碍。RacingClub 马术路线谜题。">
   <title>RacingClub · 马术训练场</title>
-  <link rel="icon" href="./public/assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="./public/assets/club-crest.svg" type="image/svg+xml">
   <link rel="preload" href="./shared/game-data.json" as="fetch" crossorigin>
   <link rel="preload" href="./public/assets/web/horse.bin" as="fetch" crossorigin>
   <link rel="stylesheet" href="./src/style.css">
@@ -14,6 +14,12 @@
 </head>
 <body>
   <div id="app"></div>
+  <dialog id="orientation" aria-labelledby="orientation-title" aria-describedby="orientation-detail">
+    <img src="./public/assets/club-crest.svg" width="66" height="76" alt="">
+    <h1 id="orientation-title">请横屏游玩</h1>
+    <p id="orientation-detail">横放设备或扩大窗口，即可进入训练场。</p>
+    <button class="button" data-fullscreen hidden>全屏游玩</button>
+  </dialog>
   <div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
   <noscript>请开启 JavaScript 来游玩 RacingClub。</noscript>
 </body>
