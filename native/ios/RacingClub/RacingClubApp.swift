@@ -53,6 +53,29 @@ private func labelInk(_ d:Difficulty,on backgrounds:[String]=Design.plaqueFaces)
  func reset(_ game:Game){guard owner != nil else{return};piece=nil;owner=nil;game.endDrag()}
 }
 private struct BoardFrameKey:PreferenceKey {static var defaultValue=CGRect.zero;static func reduce(value:inout CGRect,nextValue:()->CGRect){value=nextValue()}}
+private struct SwallowtailShape:Shape {
+ func path(in rect:CGRect)->Path {
+  var p=Path()
+  p.move(to:CGPoint(x:rect.minX,y:rect.minY))
+  p.addLine(to:CGPoint(x:rect.maxX,y:rect.minY))
+  p.addLine(to:CGPoint(x:rect.maxX,y:rect.maxY))
+  p.addLine(to:CGPoint(x:rect.midX,y:rect.minY+rect.height*0.80))
+  p.addLine(to:CGPoint(x:rect.minX,y:rect.maxY))
+  p.closeSubpath()
+  return p
+ }
+}
+private struct DiamondShape:Shape {
+ func path(in rect:CGRect)->Path {
+  var p=Path()
+  p.move(to:CGPoint(x:rect.midX,y:rect.minY))
+  p.addLine(to:CGPoint(x:rect.maxX,y:rect.midY))
+  p.addLine(to:CGPoint(x:rect.midX,y:rect.maxY))
+  p.addLine(to:CGPoint(x:rect.minX,y:rect.midY))
+  p.closeSubpath()
+  return p
+ }
+}
 struct ClubView:View {
  @ObservedObject var game:Game
  @StateObject private var drag=NativeDrag()
@@ -70,13 +93,27 @@ struct ClubView:View {
     else if game.screen=="win"{win}
     else{
      HStack(spacing:inset){
-      VStack(spacing:2){NativeBoard(game:game,drag:drag);boardControls}
-       .frame(width:boardWidth)
+      VStack(spacing:4){
+       ZStack{
+        Ellipse()
+         .fill(RadialGradient(colors:[ink("#ddc294").opacity(0.46),ink("#e9d5b1").opacity(0.22),.clear],center:.center,startRadius:10,endRadius:max(160,boardWidth*0.52)))
+         .padding(.horizontal,boardWidth*0.04).padding(.top,22).padding(.bottom,6)
+         .allowsHitTesting(false)
+        NativeBoard(game:game,drag:drag)
+       }
+       boardControls
+      }.frame(width:boardWidth)
       workbench
      }
     }
    }.padding(inset)
-  }.coordinateSpace(name:"game").background{ZStack{paper;ArtImage(name:ArtLibrary.backdrop,fill:false).opacity(0.35)}.ignoresSafeArea()}
+  }.coordinateSpace(name:"game").background{
+   ZStack{
+    paper
+    ArtImage(name:ArtLibrary.backdrop,fill:false).opacity(0.32)
+    LinearGradient(colors:[paper.opacity(0.55),paper.opacity(0.2),paper.opacity(0.55)],startPoint:.leading,endPoint:.trailing)
+   }.ignoresSafeArea()
+  }
    .overlay(alignment:.topLeading){if let p=drag.piece{Canvas{context,_ in
     var c=context;c.opacity=0.86;let(w,h)=game.data.dimensions(p.r),u=drag.unit
     let origin=CGPoint(x:drag.liftOrigin.x,y:drag.liftOrigin.y-18)
@@ -100,47 +137,85 @@ struct ClubView:View {
   let next=game.recommendedLevel(difficulty.id)
   return GeometryReader{layout in
    let large=layout.size.height>=560
-   let gap:CGFloat=large ? 12:6
-   let head:CGFloat=large ? 52:40
-   let tabs:CGFloat=large ? 64:42
-   let rowHeight=max(40,(layout.size.height-head-tabs-18-6*gap)/4)
-   HStack(spacing:large ? 24:12){
+   let panelPad:CGFloat=large ? 20:10
+   let innerHeight=max(200,layout.size.height-panelPad*2)
+   let gap:CGFloat=large ? 11:6
+   let head:CGFloat=large ? 46:34
+   let tabs:CGFloat=large ? 62:40
+   let progressHeight:CGFloat=large ? 28:22
+   let rowHeight=max(38,(innerHeight-head-tabs-progressHeight-6*gap)/4)
+   HStack(spacing:large ? 20:10){
     homeHero(next,large:large)
-     .frame(width:layout.size.width*0.32,height:layout.size.height)
+     .frame(width:layout.size.width*0.335,height:layout.size.height)
     VStack(spacing:gap){
      HStack(spacing:8){
-      Text("选择关卡").font(.system(size:large ? 28:19,weight:.bold,design:.serif))
-      Spacer(minLength:0)
-      Label("\(game.solvedLevels.count) / \(game.data.levels.count)",systemImage:"trophy.fill")
-       .font(.system(size:large ? 16:13,weight:.bold)).foregroundStyle(saddle)
-       .accessibilityLabel("已完成 \(game.solvedLevels.count) 关")
+      Text("选择关卡").font(.system(size:large ? 27:18,weight:.bold,design:.serif))
+      if layout.size.width>=680 {
+       HStack(spacing:0){
+        DiamondShape().fill(ink("#c89643")).frame(width:6,height:6)
+        Rectangle().fill(LinearGradient(colors:[ink("#d3b686"),ink("#d3b686").opacity(0.16)],startPoint:.leading,endPoint:.trailing)).frame(height:1)
+       }.padding(.horizontal,4)
+      }else{
+       Spacer(minLength:0)
+      }
+      HStack(spacing:3){
+       Image(systemName:"trophy.fill").font(.system(size:large ? 14:12)).foregroundStyle(ink("#c2882c"))
+       Text("\(game.solvedLevels.count)").font(.system(size:large ? 14:12,weight:.heavy)).foregroundStyle(forest).monospacedDigit()
+       Text("/ \(game.data.levels.count)").font(.system(size:large ? 14:12,weight:.semibold)).foregroundStyle(ink("#756044")).monospacedDigit()
+      }.padding(.horizontal,large ? 13:9).frame(height:large ? 36:29)
+       .background(LinearGradient(colors:[ink("#fffdf8"),ink("#f3e6cd")],startPoint:.top,endPoint:.bottom),in:Capsule())
+       .overlay{Capsule().stroke(ink("#d5bc92"),lineWidth:1)}
+       .accessibilityElement(children:.ignore).accessibilityLabel("已完成 \(game.solvedLevels.count) 关")
       tool("book","玩法"){game.show("help")}
       tool("gearshape","设置"){game.show("settings")}
      }.frame(height:head)
      HStack(spacing:gap){ForEach(Array(game.data.difficulties.enumerated()),id:\.element.id){index,item in
       let active=game.selectedDifficultyId==item.id
+      let hue=ink(item.color)
       Button{game.selectedDifficultyId=item.id}label:{
-       HStack(spacing:4){
-        if layout.size.width>=630 {
-         Text(["I","II","III","IV","V"][index]).font(.system(size:large ? 16:11,weight:.bold,design:.serif))
-          .frame(width:large ? 26:17,height:large ? 32:21)
-          .foregroundStyle(active ? labelInk(item):Color.white)
-          .background(active ? ink("#ffda91"):ink(item.color),in:RoundedRectangle(cornerRadius:4))
+       HStack(spacing:large ? 7:4){
+        if layout.size.width>=620 {
+         Text(["I","II","III","IV","V"][index]).font(.system(size:large ? 15:11,weight:.bold,design:.serif))
+          .padding(.bottom,3)
+          .frame(width:large ? 26:18,height:large ? 32:22)
+          .foregroundStyle(active ? labelInk(item):ink("#fff7e0"))
+          .background(LinearGradient(colors:active ? [ink("#ffeaa9"),ink("#eaba63")]:[hue,hue],startPoint:.top,endPoint:.bottom),in:SwallowtailShape())
         }
-        VStack(spacing:1){
-         Text(item.label).font(.system(size:large ? 17:13,weight:.bold))
-         Text(String(format:"%02d–%02d",item.firstLevel,item.lastLevel)).font(.system(size:large ? 13:10))
+        VStack(alignment:.leading,spacing:1){
+         Text(item.label).font(.system(size:large ? 17:12.5,weight:.bold))
+         Text(String(format:"%02d–%02d",item.firstLevel,item.lastLevel)).font(.system(size:large ? 12.5:9.5,weight:.semibold)).monospacedDigit()
+          .foregroundStyle(active ? ink("#fff4d4"):ink("#766246"))
         }.lineLimit(1).minimumScaleFactor(0.8)
-       }.frame(maxWidth:.infinity,minHeight:tabs).foregroundStyle(active ? Color.white:labelInk(item))
-        .background(active ? ink(item.color):paper,in:RoundedRectangle(cornerRadius:10))
-        .overlay{RoundedRectangle(cornerRadius:10).stroke(ink(item.color).opacity(0.38))}
+       }.frame(maxWidth:.infinity,minHeight:tabs).foregroundStyle(active ? ink("#fffbed"):labelInk(item))
+        .background{
+         RoundedRectangle(cornerRadius:large ? 13:10)
+          .fill(LinearGradient(colors:active ? [hue.opacity(0.95),hue]:[ink("#fffef9"),ink("#f7edda")],startPoint:.top,endPoint:.bottom))
+          .shadow(color:saddle.opacity(active ? 0.16:0.08),radius:active ? 3:1,y:active ? 2:1)
+        }
+        .overlay(alignment:active ? .bottom:.top){
+         UnevenRoundedRectangle(
+          topLeadingRadius:active ? 0:(large ? 13:10),
+          bottomLeadingRadius:active ? (large ? 13:10):0,
+          bottomTrailingRadius:active ? (large ? 13:10):0,
+          topTrailingRadius:active ? 0:(large ? 13:10)
+         ).fill(active ? ink("#f2c36b"):hue).frame(height:2.5)
+        }
+        .overlay{
+         RoundedRectangle(cornerRadius:large ? 13:10)
+          .stroke(active ? ink("#ffe8b0").opacity(0.45):ink("#d4be98"),lineWidth:1)
+        }
       }.buttonStyle(HomePlaquePress()).accessibilityLabel("难度 \(item.label) \(item.originalLabel)").accessibilityValue(active ? "已选择":"未选择")
      }}
-     HStack{
-      Text("\(difficulty.label)进度").fontWeight(.semibold)
-      HStack(spacing:3){ForEach(levels){level in Capsule().fill(game.solved(level.id) ? ink(difficulty.color):ink("#e6dac1")).frame(height:5)}}
-      Text("\(levels.filter{game.solved($0.id)}.count) / \(levels.count)").monospacedDigit()
-     }.font(.system(size:large ? 14:12)).foregroundStyle(labelInk(difficulty)).frame(height:18)
+     HStack(spacing:10){
+      Text("\(difficulty.label)进度").fontWeight(.bold)
+      HStack(spacing:3.5){ForEach(levels){level in
+       Capsule().fill(game.solved(level.id) ? LinearGradient(colors:[ink(difficulty.color),ink("#e5b55c")],startPoint:.leading,endPoint:.trailing):LinearGradient(colors:[ink("#e2d3b7"),ink("#e2d3b7")],startPoint:.leading,endPoint:.trailing)).frame(height:large ? 6.5:5)
+      }}
+      Text("\(levels.filter{game.solved($0.id)}.count) / \(levels.count)").fontWeight(.bold).monospacedDigit()
+     }.font(.system(size:large ? 13:11)).foregroundStyle(labelInk(difficulty))
+      .padding(.horizontal,large ? 13:9).frame(height:progressHeight)
+      .background(ink("#f3e7d1"),in:Capsule())
+      .overlay{Capsule().stroke(ink("#e1cea8"),lineWidth:1)}
      let cards=Grid(horizontalSpacing:gap,verticalSpacing:gap){
       ForEach(0..<4,id:\.self){row in
        GridRow{ForEach(levels.dropFirst(row*4).prefix(4)){level in
@@ -148,92 +223,169 @@ struct ClubView:View {
        }}
       }
      }
-     if 4*rowHeight+6*gap+head+tabs+18>layout.size.height+0.5 {ScrollView{cards}}else{cards}
-    }.foregroundStyle(forest).frame(maxWidth:.infinity)
+     if 4*rowHeight+6*gap+head+tabs+progressHeight>innerHeight+1 {ScrollView{cards}}else{cards}
+    }.foregroundStyle(forest).padding(panelPad).frame(maxWidth:.infinity,maxHeight:.infinity)
+     .background(LinearGradient(colors:[ink("#fffef9"),ink("#faf1df"),ink("#f3e6cc")],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:large ? 22:15))
+     .overlay{RoundedRectangle(cornerRadius:large ? 22:15).inset(by:3.5).stroke(ink("#e7d5b4"),lineWidth:1)}
+     .overlay{RoundedRectangle(cornerRadius:large ? 22:15).stroke(ink("#cbb188"),lineWidth:1.5)}
+     .shadow(color:saddle.opacity(0.12),radius:8,y:4)
    }
   }
  }
  private func homeHero(_ next:Level,large:Bool)->some View {
   let action=game.inProgress(next.id) ? "继续挑战":game.solved(next.id) ? "再次挑战":"开始挑战"
-  return VStack(alignment:.leading,spacing:12){
-   Text("♞ RacingClub").font(.system(size:large ? 28:19,weight:.bold,design:.serif)).shadow(radius:3)
+  let radius:CGFloat=large ? 22:15
+  return VStack(alignment:.leading,spacing:large ? 10:6){
+   VStack(alignment:.leading,spacing:2){
+    Text("♞ RacingClub").font(.system(size:large ? 27:19,weight:.bold,design:.serif)).shadow(color:.black.opacity(0.35),radius:3,y:1)
+    if large {
+     Text("EQUESTRIAN ROUTE PUZZLE").font(.system(size:9.5,weight:.bold)).tracking(1.6).foregroundStyle(ink("#f2cf88"))
+    }
+   }
    Spacer(minLength:0)
-   Text("马术训练场").font(.system(size:large ? 36:24,weight:.bold,design:.serif))
+   Text("马术训练场").font(.system(size:large ? 36:23,weight:.bold,design:.serif)).shadow(color:.black.opacity(0.35),radius:4,y:1)
+   if large {
+    Text("转动拼板，连通道路，让马儿依次跃过障碍。").font(.system(size:13.5)).foregroundStyle(ink("#fff6e2")).lineLimit(2)
+   }
    Button{game.start(next)}label:{
-    HStack(spacing:5){Image(systemName:"play.fill");Text(action);Spacer(minLength:0);Text("第 \(next.number) 关")}
-     .font(.system(size:large ? 17:13,weight:.bold)).padding(.horizontal,10)
-     .frame(maxWidth:.infinity,minHeight:large ? 54:44)
-     .background(LinearGradient(colors:[ink("#ffe09a"),ink("#efb551")],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:12))
-     .foregroundStyle(ink("#352715"))
-   }.buttonStyle(HomePlaquePress())
-  }.lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(Color.white)
-   .padding(large ? 22:12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
-   .background{ArtImage(name:ArtLibrary.arena).overlay{LinearGradient(colors:[forest.opacity(0.7),.clear,.clear,forest.opacity(0.98)],startPoint:.top,endPoint:.bottom)}}
-   .clipShape(RoundedRectangle(cornerRadius:18)).shadow(color:forest.opacity(0.16),radius:5,y:3)
+    HStack(spacing:large ? 8:5){
+     Image(systemName:"play.fill").font(.system(size:large ? 13:11,weight:.bold))
+     Text(action)
+     Spacer(minLength:0)
+     Rectangle().fill(ink("#6e4a1a").opacity(0.35)).frame(width:1,height:large ? 16:13)
+     Text("第 \(next.number) 关")
+    }
+     .font(.system(size:large ? 16:13,weight:.bold)).padding(.horizontal,large ? 16:11)
+     .frame(maxWidth:.infinity,minHeight:large ? 52:40)
+     .background{
+      RoundedRectangle(cornerRadius:large ? 13:10)
+       .fill(LinearGradient(colors:[ink("#ffe5a1"),ink("#f0bb5c"),ink("#e0a33f")],startPoint:.top,endPoint:.bottom))
+       .shadow(color:ink("#a36c22"),radius:0,y:2)
+       .shadow(color:.black.opacity(0.28),radius:6,y:4)
+     }
+     .overlay{RoundedRectangle(cornerRadius:large ? 13:10).stroke(ink("#ffecb9"),lineWidth:1)}
+     .foregroundStyle(ink("#2d2210"))
+   }.buttonStyle(HomePlaquePress()).padding(.top,large ? 4:2)
+  }.lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(ink("#fff8e3"))
+   .padding(large ? 24:14).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+   .background{
+    ArtImage(name:ArtLibrary.arena)
+     .overlay{LinearGradient(colors:[ink("#13352f").opacity(0.74),.clear,.clear,ink("#0f2d26").opacity(0.95)],startPoint:.top,endPoint:.bottom)}
+   }
+   .clipShape(RoundedRectangle(cornerRadius:radius))
+   .overlay{RoundedRectangle(cornerRadius:radius).inset(by:large ? 7:4.5).stroke(ink("#f4d28a").opacity(0.48),lineWidth:1)}
+   .overlay{RoundedRectangle(cornerRadius:radius).stroke(ink("#1b4737"),lineWidth:1.5)}
+   .shadow(color:ink("#132e23").opacity(0.22),radius:8,y:4)
  }
  private func levelButton(_ level:Level,featured:Bool,large:Bool)->some View {
   let ongoing=game.inProgress(level.id),done=game.solved(level.id)
   let highlight=featured && (ongoing || !done)
   let best=game.bestMillis[level.id].map(millisString)
   let detail=ongoing ? "进行中":done ? (best ?? "已完成"):best.map{"最佳 "+$0} ?? "\(level.requiredPieces.count) 块 · \(level.sequence.count) 跨"
+  let radius:CGFloat=large ? 14:10
+  let fill:LinearGradient=highlight
+   ? LinearGradient(colors:[ink("#2b634d"),ink("#163e30")],startPoint:.topLeading,endPoint:.bottomTrailing)
+   : ongoing ? LinearGradient(colors:[ink("#fffaf0"),ink("#fceac6")],startPoint:.top,endPoint:.bottom)
+   : done ? LinearGradient(colors:[ink("#f7faf2"),ink("#e8f1e1")],startPoint:.top,endPoint:.bottom)
+   : LinearGradient(colors:[ink("#fffef9"),ink("#f8eedb")],startPoint:.top,endPoint:.bottom)
+  let border=highlight ? ink("#13392c"):ongoing ? ink("#d3963a"):done ? ink("#8eb088"):ink("#c5a77b")
+  let lip=highlight ? ink("#0e2a20"):ongoing ? ink("#be832b"):done ? ink("#82a37c"):ink("#b5966a")
+  let metaFill=highlight ? ink("#ffe8af").opacity(0.16):ongoing ? ink("#d28d2c").opacity(0.18):done ? ink("#275c44").opacity(0.11):ink("#e0cba7").opacity(0.42)
+  let metaInk=highlight ? ink("#ffe3a4"):ongoing ? ink(Design.inProgressAmber):done ? forest:ink("#6d563a")
   return Button{game.start(level)}label:{
-   VStack(spacing:large ? 6:1){
-    Text(level.number).font(.system(size:large ? 36:22,weight:.bold,design:.serif))
-    Text(detail).font(.system(size:large ? 14:10,weight:.medium)).foregroundStyle(highlight ? ink("#ffdc94"):saddle)
+   VStack(spacing:large ? 6:2){
+    Text(level.number).font(.system(size:large ? 34:20,weight:.bold,design:.serif))
+    Text(detail).font(.system(size:large ? 12.5:9.5,weight:.semibold)).monospacedDigit()
+     .foregroundStyle(metaInk)
+     .padding(.horizontal,large ? 9:5).padding(.vertical,large ? 2.5:1)
+     .background(metaFill,in:Capsule())
    }.lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth:.infinity,maxHeight:.infinity)
-    .foregroundStyle(highlight ? Color.white:forest)
-    .background(highlight ? forest:done ? ink("#e5efdf"):ongoing ? ink("#ffedc8"):ink("#fffbf2"),in:RoundedRectangle(cornerRadius:10))
-    .overlay{RoundedRectangle(cornerRadius:10).stroke(highlight ? forest:ink("#dfc89f"))}
+    .foregroundStyle(highlight ? ink("#fff8dd"):forest)
+    .background{
+     RoundedRectangle(cornerRadius:radius)
+      .fill(fill)
+      .shadow(color:lip,radius:0,y:large ? 2.5:1.5)
+    }
+    .overlay{
+     RoundedRectangle(cornerRadius:max(4,radius-3.5))
+      .inset(by:3.5)
+      .stroke(highlight ? ink("#f4d088").opacity(0.62):ink("#fffdf8").opacity(0.9),lineWidth:1)
+    }
+    .overlay{RoundedRectangle(cornerRadius:radius).stroke(border,lineWidth:large ? 1.5:1)}
     .overlay(alignment:.topTrailing){
-     if highlight || done || ongoing {
-      Image(systemName:highlight ? "bookmark.fill":ongoing ? "clock.fill":"checkmark.circle.fill")
-       .font(.system(size:large ? 16:11)).foregroundStyle(highlight ? ink("#ffdc94"):forest).padding(4)
+     if highlight {
+      Image(systemName:"play.fill").font(.system(size:large ? 10:7.5,weight:.bold))
+       .foregroundStyle(ink("#1f4937")).padding(.bottom,3)
+       .frame(width:large ? 21:14,height:large ? 27:18)
+       .background(LinearGradient(colors:[ink("#ffe39b"),ink("#eab65b")],startPoint:.top,endPoint:.bottom),in:SwallowtailShape())
+       .padding(.trailing,large ? 10:6)
+     }else if done || ongoing {
+      Image(systemName:ongoing ? "clock.fill":"checkmark")
+       .font(.system(size:large ? 9.5:7.5,weight:.bold))
+       .foregroundStyle(ongoing ? ink("#fffaf0"):ink("#ffe6a6"))
+       .frame(width:large ? 19:14,height:large ? 19:14)
+       .background(ongoing ? ink("#cf8a29"):ink("#235741"),in:Circle())
+       .padding(large ? 7:4)
      }
     }
-    .shadow(color:saddle.opacity(0.14),radius:1,y:2)
   }.buttonStyle(HomePlaquePress()).accessibilityLabel("进入挑战 \(level.number)").accessibilityValue(done && !ongoing ? "已完成，\(detail)":detail)
  }
  private var workbench:some View {
   GeometryReader{bounds in
    let large=bounds.size.height>=520
-   let gap:CGFloat=large ? 12:5
+   let gap:CGFloat=large ? 10:5
    VStack(spacing:gap){
-    HStack(spacing:3){
+    HStack(spacing:4){
      toolbarIcon("chevron.left","返回"){game.home()}
      Text("第 \(game.level.number) 关").font(.system(size:large ? 22:16,weight:.bold,design:.serif)).lineLimit(1)
-     if bounds.size.width>280,let difficulty=game.data.difficulties.first(where:{$0.id==game.level.difficultyId}){
-      Text(difficulty.label).font(.system(size:11,weight:.bold)).foregroundStyle(labelInk(difficulty))
-       .padding(.horizontal,6).padding(.vertical,3).background(paper,in:RoundedRectangle(cornerRadius:6))
+     if bounds.size.width>275,let difficulty=game.data.difficulties.first(where:{$0.id==game.level.difficultyId}){
+      Text(difficulty.label).font(.system(size:11,weight:.heavy)).foregroundStyle(labelInk(difficulty))
+       .padding(.horizontal,8).padding(.vertical,2.5)
+       .background(LinearGradient(colors:[ink("#fff7e2"),ink("#eed8ad")],startPoint:.top,endPoint:.bottom),in:Capsule())
+       .overlay{Capsule().stroke(ink("#d4a150").opacity(0.6),lineWidth:1)}
      }
      Spacer(minLength:0)
      toolbarIcon("trophy","本关排行榜"){game.show("rank")}.disabled(game.running)
      toolbarIcon("book","玩法"){game.show("help")}.disabled(game.running)
      toolbarIcon("gearshape","设置"){game.show("settings")}.disabled(game.running)
-    }.padding(.horizontal,6).frame(height:large ? 54:44).foregroundStyle(Color.white).background(forest)
+    }.padding(.horizontal,7).frame(height:large ? 54:43).foregroundStyle(ink("#fffae9"))
+     .background(LinearGradient(colors:[ink("#214f3d"),ink("#133629")],startPoint:.topLeading,endPoint:.bottomTrailing))
+     .overlay(alignment:.bottom){Rectangle().fill(ink("#d4a150")).frame(height:2.5)}
     VStack(spacing:gap){
      HStack(spacing:6){
-      Image(systemName:"timer")
-      ClockText(game:game)
+      Image(systemName:"timer").foregroundStyle(ink("#b98229"))
+      ClockText(game:game).fontWeight(.bold).foregroundStyle(forest)
       Spacer(minLength:0)
-      Text("\(game.moves) 步")
+      Text("\(game.moves) 步").fontWeight(.semibold)
       Divider().frame(height:12)
       Text("\(game.level.sequence.count) 次跨越")
-     }.font(.system(size:large ? 14:12,weight:.medium)).foregroundStyle(saddle).lineLimit(1).minimumScaleFactor(0.8)
+     }.font(.system(size:large ? 13.5:11.5,weight:.medium)).foregroundStyle(saddle).lineLimit(1).minimumScaleFactor(0.8)
+      .padding(.horizontal,10).padding(.vertical,large ? 5:3)
+      .background(LinearGradient(colors:[ink("#fffef9"),ink("#f5e9d2")],startPoint:.top,endPoint:.bottom),in:Capsule())
+      .overlay{Capsule().stroke(ink("#d7c098"),lineWidth:1)}
      NativeCourseSequence(game:game,level:game.level,diameter:large ? 26:21)
      HStack(spacing:4){
-      Label("本关拼板",systemImage:"square.stack.3d.up")
+      Label("本关拼板",systemImage:"square.stack.3d.up").foregroundStyle(forest)
       Spacer(minLength:0)
-      Text("已放置 \(game.placed.count) / \(game.level.requiredPieces.count)").foregroundStyle(saddle)
-     }.font(.system(size:large ? 15:12,weight:.semibold))
+      Text("已放置 \(game.placed.count) / \(game.level.requiredPieces.count)").foregroundStyle(saddle).monospacedDigit()
+     }.font(.system(size:large ? 15:12,weight:.bold))
      NativeTileRack(game:game,drag:drag)
+     let isError = !game.message.isEmpty || (drag.piece != nil && !drag.problem(game).isEmpty)
      Label(placementFeedback,systemImage:"info.circle")
-      .font(.system(size:large ? 14:12)).lineLimit(2).minimumScaleFactor(0.8)
-      .foregroundStyle(game.message.isEmpty ? saddle:ink("#a9442b"))
-      .frame(maxWidth:.infinity,alignment:.leading).accessibilityLabel("放置提示").accessibilityValue(placementFeedback)
-    }.padding(.horizontal,large ? 14:7).padding(.bottom,large ? 14:7)
-   }.foregroundStyle(forest).background(ink("#fffbf3")).clipShape(RoundedRectangle(cornerRadius:14))
-    .overlay{RoundedRectangle(cornerRadius:14).stroke(ink("#e3cfac"))}
-    .shadow(color:saddle.opacity(0.16),radius:5,y:3)
+      .font(.system(size:large ? 13:11,weight:isError ? .bold:.medium)).lineLimit(2).minimumScaleFactor(0.8)
+      .foregroundStyle(isError ? ink("#a9442b"):ink("#674c31"))
+      .padding(.horizontal,large ? 10:7).padding(.vertical,large ? 6:3.5)
+      .frame(maxWidth:.infinity,alignment:.leading)
+      .background(LinearGradient(colors:isError ? [ink("#fdf1ed"),ink("#f9e3dc")]:[ink("#f5ecd8"),ink("#eee1c5")],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:9))
+      .overlay{RoundedRectangle(cornerRadius:9).stroke(isError ? ink("#dfa595"):ink("#dec9a3"),lineWidth:1)}
+      .accessibilityLabel("放置提示").accessibilityValue(placementFeedback)
+    }.padding(.horizontal,large ? 14:7).padding(.bottom,large ? 12:6)
+   }.foregroundStyle(forest)
+    .background(LinearGradient(colors:[ink("#fffef9"),ink("#f7edda")],startPoint:.top,endPoint:.bottom))
+    .clipShape(RoundedRectangle(cornerRadius:16))
+    .overlay{RoundedRectangle(cornerRadius:16).inset(by:2).stroke(ink("#fffdf8").opacity(0.85),lineWidth:1)}
+    .overlay{RoundedRectangle(cornerRadius:16).stroke(ink("#c6aa7e"),lineWidth:1.5)}
+    .shadow(color:saddle.opacity(0.16),radius:6,y:3)
   }
  }
  private var placementFeedback:String {
@@ -251,49 +403,85 @@ struct ClubView:View {
  }
  private func toolbarIcon(_ symbol:String,_ label:String,_ action:@escaping()->Void)->some View {
   Button(action:action){
-   Image(systemName:symbol).font(.system(size:16,weight:.medium)).frame(width:36,height:36)
-    .foregroundStyle(symbol=="trophy" ? ink("#ffdc91"):Color.white)
-    .background(.white.opacity(0.09),in:Circle())
+   Image(systemName:symbol).font(.system(size:15.5,weight:.semibold)).frame(width:35,height:35)
+    .foregroundStyle(symbol=="trophy" ? ink("#f6ce81"):ink("#fff8e6"))
+    .background(.white.opacity(0.10),in:Circle())
+    .overlay{Circle().stroke(ink("#f6da9e").opacity(0.38),lineWidth:1)}
   }.buttonStyle(.plain).accessibilityLabel(label)
  }
  private var boardControls:some View {
-  HStack(spacing:5){
+  HStack(spacing:6){
    if game.running {
-    Button{game.finishRun()}label:{Label("跳过动画",systemImage:"forward.end.fill").frame(minHeight:44).padding(.horizontal,10)}
-     .buttonStyle(GameControlStyle())
+    Button{game.finishRun()}label:{
+     Label("跳过动画",systemImage:"forward.end.fill").font(.system(size:13.5,weight:.bold)).foregroundStyle(ink("#1a4636"))
+      .frame(minHeight:44).padding(.horizontal,12)
+      .background{
+       RoundedRectangle(cornerRadius:10)
+        .fill(LinearGradient(colors:[ink("#fffefb"),ink("#f4e8d2")],startPoint:.top,endPoint:.bottom))
+        .shadow(color:ink("#967142"),radius:0,y:1.5)
+      }
+      .overlay{RoundedRectangle(cornerRadius:10).stroke(ink("#b59160"),lineWidth:1)}
+    }.buttonStyle(.plain)
     TimelineView(.animation(minimumInterval:0.1)){_ in
      let progress=game.runProgress()
      let crossed=game.data.crossingFeedback(game.route,progress).crossed
      VStack(alignment:.leading,spacing:4){
-      Text("已跨越 \(crossed) / \(game.level.sequence.count)").font(.caption.bold())
+      HStack(spacing:5){
+       Image(systemName:"trophy.fill").font(.system(size:11)).foregroundStyle(ink("#d29a3c"))
+       Text("已跨越 \(crossed) / \(game.level.sequence.count)").font(.caption.bold())
+      }
       GeometryReader{geo in
-       Capsule().fill(ink("#e9dcc2")).overlay(alignment:.leading){
-        Capsule().fill(ink("#ce9034")).frame(width:geo.size.width*progress)
+       Capsule().fill(ink("#e8dac0")).overlay(alignment:.leading){
+        Capsule().fill(LinearGradient(colors:[ink("#dca032"),ink("#f2c25c")],startPoint:.leading,endPoint:.trailing)).frame(width:geo.size.width*progress)
        }
       }.frame(height:7)
-     }.accessibilityElement(children:.combine)
+     }.padding(.horizontal,10).frame(maxWidth:.infinity,minHeight:44)
+      .background(ink("#fffbf1").opacity(0.88),in:RoundedRectangle(cornerRadius:10))
+      .overlay{RoundedRectangle(cornerRadius:10).stroke(ink("#946b38").opacity(0.35),lineWidth:1)}
+      .accessibilityElement(children:.combine)
     }
    }else{
-    if let id=game.selected{Text("\(id)").bold().frame(width:25,height:25).foregroundStyle(numberInk(id)).background(numberFill(id),in:Circle())}
+    if let id=game.selected{
+     Text("\(id)").font(.system(size:14,weight:.heavy)).frame(width:27,height:27)
+      .foregroundStyle(numberInk(id)).background(numberFill(id),in:Circle())
+      .overlay{Circle().stroke(ink("#fff3d9"),lineWidth:1.2)}
+      .frame(width:38,height:44)
+      .background(LinearGradient(colors:[ink("#b88e57"),ink("#9e7440")],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:10))
+      .overlay{RoundedRectangle(cornerRadius:10).stroke(ink("#886030"),lineWidth:1)}
+    }
     if game.turnMode != .cw{dockButton("arrow.counterclockwise","逆时针旋转",game.selected != nil){game.rotate(-1)}}
     if game.turnMode != .ccw{dockButton("arrow.clockwise","顺时针旋转",game.selected != nil){game.rotate(1)}}
     if game.placed.contains(where:{$0.id==game.selected}){dockButton("arrow.uturn.up","移回"){game.remove()}}
-    Divider().frame(height:28)
+    Rectangle().fill(ink("#6c481c").opacity(0.35)).frame(width:1,height:30)
     dockButton("arrow.uturn.backward","撤销",game.canUndo){game.undo()}
     dockButton("lightbulb.fill","提示"){game.hint()}
     dockButton("arrow.triangle.2.circlepath","重置"){game.show("confirm-reset")}
    }
-  }.font(.system(size:14,weight:.semibold)).foregroundStyle(forest).padding(5)
-   .background(paper,in:RoundedRectangle(cornerRadius:13)).shadow(color:saddle.opacity(0.15),radius:4,y:2)
+  }.font(.system(size:14,weight:.semibold)).foregroundStyle(forest).padding(6)
+   .frame(maxWidth:680)
+   .background{
+    RoundedRectangle(cornerRadius:15)
+     .fill(LinearGradient(colors:[ink("#dfc193"),ink("#c49a62")],startPoint:.top,endPoint:.bottom))
+     .shadow(color:ink("#8c6434"),radius:0,y:3)
+     .shadow(color:ink("#442b10").opacity(0.18),radius:8,y:4)
+   }
+   .overlay{RoundedRectangle(cornerRadius:15).inset(by:1.5).stroke(ink("#fff5de").opacity(0.35),lineWidth:1)}
+   .overlay{RoundedRectangle(cornerRadius:15).stroke(ink("#9e7440"),lineWidth:1.5)}
    .disabled(drag.owner != nil).accessibilityElement(children:.contain).accessibilityLabel("棋盘操作")
  }
  private func dockButton(_ symbol:String,_ label:String,_ enabled:Bool=true,_ action:@escaping()->Void)->some View {
-  Button(action:action) {
-   Image(systemName:symbol).font(.system(size:18,weight:.medium))
+  let isHint=label=="提示"
+  return Button(action:action) {
+   Image(systemName:symbol).font(.system(size:17.5,weight:.semibold))
+    .foregroundStyle(isHint ? ink("#5a380a"):ink("#1a4636"))
     .frame(maxWidth:.infinity,minHeight:44)
-    .background(label=="提示" ? ink("#ffda91"):ink("#fffaf0"),in:RoundedRectangle(cornerRadius:9))
-    .overlay{RoundedRectangle(cornerRadius:9).stroke(ink("#e3cfac"))}
-  }.buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1:0.45).accessibilityLabel(label)
+    .background{
+     RoundedRectangle(cornerRadius:10)
+      .fill(LinearGradient(colors:isHint ? [ink("#fff4d2"),ink("#f2c772")]:enabled ? [ink("#fffefb"),ink("#f4e8d2")]:[ink("#efe3cc"),ink("#efe3cc")],startPoint:.top,endPoint:.bottom))
+      .shadow(color:enabled ? (isHint ? ink("#a3721f"):ink("#967142")):.clear,radius:0,y:enabled ? 1.5:0)
+    }
+    .overlay{RoundedRectangle(cornerRadius:10).stroke(isHint ? ink("#c28e35"):ink("#b59160"),lineWidth:1)}
+  }.buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1:0.46).accessibilityLabel(label)
  }
  private func tutorial(_ step:Int)->some View {
   let instructions=["选一块拼板，看看右侧的障碍顺序。","再次点选拼板或使用棋盘下方按钮旋转。","拖入棋盘，或点棋盘空格放置。","连接起点和终点，按顺序跨过所有障碍。"]
@@ -411,7 +599,18 @@ struct ClubView:View {
     .toolbar{ToolbarItem(placement:.confirmationAction){Button(game.dialog=="tutorial" ? "关闭引导":"完成"){game.close()}}}
   }
  }
- private func tool(_ icon:String,_ label:String,_ action:@escaping()->Void)->some View {Button(action:action){Image(systemName:icon).font(.system(size:19)).foregroundStyle(label=="提示" ? ink("#9b641b"):forest).frame(width:34,height:34)}.buttonStyle(GameControlStyle()).accessibilityLabel(label)}
+ private func tool(_ icon:String,_ label:String,_ action:@escaping()->Void)->some View {
+  Button(action:action){
+   Image(systemName:icon).font(.system(size:16,weight:.semibold)).foregroundStyle(forest)
+    .frame(width:34,height:34)
+    .background{
+     Circle()
+      .fill(LinearGradient(colors:[ink("#fffefb"),ink("#f3e6cd")],startPoint:.top,endPoint:.bottom))
+      .shadow(color:saddle.opacity(0.1),radius:2,y:1)
+    }
+    .overlay{Circle().stroke(ink("#d3b98e"),lineWidth:1)}
+  }.buttonStyle(HomePlaquePress()).accessibilityLabel(label)
+ }
 }
 /// Only this text refreshes while the clock runs; the rest of the page is state driven.
 private struct ClockText:View {
@@ -446,7 +645,8 @@ struct RackLayout {
  static let gap:CGFloat=5
  init(count:Int,size:CGSize){
   var best=(columns:1,width:size.width,height:CGFloat(44),fits:false,unit:-CGFloat.infinity)
-  for n in 1...min(4,max(1,count)){
+  let minCols=count>=2 && size.width>=220 ? 2:1
+  for n in minCols...min(4,max(1,count)){
    let rows=max(1,(count+n-1)/n)
    let width=max(1,(size.width-CGFloat(n-1)*Self.gap)/CGFloat(n))
    let available=(size.height-CGFloat(rows-1)*Self.gap)/CGFloat(rows)
@@ -491,14 +691,45 @@ private struct RackCard:View {
  let id:Int
  var body:some View {
   let placed=game.placed.first{$0.id==id},covered=placed.map{!game.data.coveredBy($0,game.placed).isEmpty} ?? false,active=game.selected==id
-  ZStack(alignment:.topLeading){
-   TilePreview(data:game.data,id:id,selected:active,rotation:placed?.r ?? (active ? game.rotation:0)).equatable().padding(.vertical,1)
-   if placed != nil{
-    Image(systemName:covered ? "square.3.layers.3d":"checkmark.circle.fill")
-     .font(.system(size:12)).foregroundStyle(covered ? ink(Design.coveredAmber):forest)
-     .background(paper,in:Circle()).frame(maxWidth:.infinity,alignment:.trailing)
-   }
-  }.padding(3).background(active ? ink("#fff1d2"):placed != nil ? ink("#e6eee3"):ink("#fcf3e2"),in:RoundedRectangle(cornerRadius:8)).overlay{RoundedRectangle(cornerRadius:8).stroke(active || placed != nil ? forest:ink("#ebd9bc"),lineWidth:active ? 2:1)}
+  GeometryReader{cardGeo in
+   ZStack(alignment:.topTrailing){
+    TilePreview(data:game.data,id:id,selected:active,rotation:placed?.r ?? (active ? game.rotation:0)).equatable()
+     .opacity(placed != nil && !active ? 0.50:1.0)
+     .padding(.vertical,1)
+    if placed != nil{
+     HStack(spacing:3){
+      Image(systemName:covered ? "square.3.layers.3d":"checkmark")
+       .font(.system(size:9.5,weight:.bold))
+      if cardGeo.size.width>132 {
+       Text(covered ? "被遮挡":"已放置").font(.system(size:10,weight:.bold))
+      }
+     }.foregroundStyle(ink("#fff8e4"))
+      .padding(.horizontal,cardGeo.size.width>132 ? 6:4).frame(minWidth:18,minHeight:18)
+      .background(covered ? ink("#965919"):ink("#21523e"),in:Capsule())
+      .overlay{Capsule().stroke(ink("#ffecbc").opacity(0.55),lineWidth:0.8)}
+      .padding(2)
+    }
+   }.padding(3)
+    .background(
+     LinearGradient(
+      colors:active ? [ink("#e3ede0"),ink("#eef4ea")]:placed != nil ? [ink("#e7d9bc"),ink("#efe4cd")]:[ink("#ede0c5"),ink("#f7efe0")],
+      startPoint:.top,endPoint:.bottom
+     ),
+     in:RoundedRectangle(cornerRadius:10)
+    )
+    .overlay{
+     if active {
+      RoundedRectangle(cornerRadius:10).stroke(ink("#d4a04c").opacity(0.55),lineWidth:3.5)
+     }
+    }
+    .overlay{
+     RoundedRectangle(cornerRadius:10)
+      .stroke(
+       active ? forest:covered ? ink(Design.coveredAmber).opacity(0.65):placed != nil ? ink("#cbb187"):ink("#d5be97"),
+       style:StrokeStyle(lineWidth:active ? 1.8:1.2,dash:placed != nil && !active && !covered ? [4,3]:[])
+      )
+    }
+  }
   .contentShape(Rectangle())
   .gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("game")).updating($touching){_,state,_ in state=true}.onChanged{value in
    if !pressing{pressing=true;wasSelected=game.selected==id && !covered;ignored = !drag.claim(token,game);if !ignored{game.select(id)}}
@@ -539,7 +770,10 @@ private struct NativeCourseSequence:View {
     goalRows(4,feedback)
     goalRows(5,feedback)
    }
-  }.frame(maxWidth:.infinity).padding(.vertical,8).padding(.horizontal,9).background(paper.opacity(0.96),in:RoundedRectangle(cornerRadius:10)).overlay{RoundedRectangle(cornerRadius:10).stroke(ink("#e8d4b8"),lineWidth:1)}.accessibilityElement(children:.contain).accessibilityLabel("障碍顺序")
+  }.frame(maxWidth:.infinity).padding(.vertical,8).padding(.horizontal,9)
+   .background(LinearGradient(colors:[ink("#f3e7cf"),ink("#ece0c4")],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:11))
+   .overlay{RoundedRectangle(cornerRadius:11).stroke(ink("#dcc59d"),lineWidth:1)}
+   .accessibilityElement(children:.contain).accessibilityLabel("障碍顺序")
  }
  private func rows(_ count:Int)->[[Int]] {
   let n=level.sequence.count+2,r=min(count,n)

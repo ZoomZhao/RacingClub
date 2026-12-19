@@ -68,20 +68,29 @@ private val LocalReducedMotion=staticCompositionLocalOf { false }
 
 @Composable private fun DifficultyBadge(d:Difficulty) {
     val tint=readable(d.color,PaperFace)
-    Text(d.label,fontSize=10.sp,lineHeight=12.sp,fontWeight=FontWeight.Bold,color=tint,maxLines=1,modifier=Modifier.background(Well,RoundedCornerShape(50)).padding(horizontal=8.dp,vertical=1.dp).semantics{contentDescription="难度：${d.label} ${d.originalLabel}"})
+    val shape=RoundedCornerShape(50)
+    Text(d.label,fontSize=10.sp,lineHeight=12.sp,fontWeight=FontWeight.Bold,color=tint,maxLines=1,modifier=Modifier.background(Brush.verticalGradient(listOf(Color(0xfffff7e2),Color(0xffeed8ad))),shape).border(1.dp,Color(0xffd4a150).copy(alpha=.6f),shape).padding(horizontal=8.dp,vertical=1.dp).semantics{contentDescription="难度：${d.label} ${d.originalLabel}"})
 }
 
-@Composable private fun Action(icon:ImageVector,label:String,enabled:Boolean=true,slot:Dp=40.dp,onClick:()->Unit) {
+@Composable private fun Action(icon:ImageVector,label:String,enabled:Boolean=true,slot:Dp=40.dp,dark:Boolean=false,goldTint:Boolean=false,onClick:()->Unit) {
     val interaction=remember{MutableInteractionSource()};val pressed by interaction.collectIsPressedAsState()
-    Box(Modifier.size(slot).gameControlFace(pressed).clip(RoundedCornerShape(10.dp)).clickable(enabled=enabled,interactionSource=interaction,indication=null,role=Role.Button,onClick=onClick),contentAlignment=Alignment.Center) {
-        Icon(icon,contentDescription=label,tint=(if(label=="提示")HintInk else Green).copy(alpha=if(enabled)1f else .3f),modifier=Modifier.size(slot*.53f))
+    if(dark){
+        val circle=RoundedCornerShape(50)
+        Box(Modifier.size(slot).clip(circle).background(Color(0xfffffaec).copy(alpha=if(pressed).22f else .10f),circle).border(1.dp,Color(0xfff6da9e).copy(alpha=.38f),circle).clickable(enabled=enabled,interactionSource=interaction,indication=null,role=Role.Button,onClick=onClick),contentAlignment=Alignment.Center) {
+            Icon(icon,contentDescription=label,tint=(if(goldTint)Color(0xfff6ce81) else Color(0xfffff8e6)).copy(alpha=if(enabled)1f else .35f),modifier=Modifier.size(slot*.50f))
+        }
+    }else{
+        Box(Modifier.size(slot).gameControlFace(pressed).clip(RoundedCornerShape(10.dp)).clickable(enabled=enabled,interactionSource=interaction,indication=null,role=Role.Button,onClick=onClick),contentAlignment=Alignment.Center) {
+            Icon(icon,contentDescription=label,tint=(if(label=="提示")HintInk else Green).copy(alpha=if(enabled)1f else .3f),modifier=Modifier.size(slot*.53f))
+        }
     }
 }
 /** Labeled dock control: icon over a short word, at least 52dp tall. */
 @Composable private fun DockButton(icon:ImageVector,label:String,description:String=label,enabled:Boolean=true,modifier:Modifier=Modifier,onClick:()->Unit) {
     val interaction=remember{MutableInteractionSource()};val pressed by interaction.collectIsPressedAsState()
-    val tint=(if(label=="提示")HintInk else Green).copy(alpha=if(enabled)1f else .32f)
-    Box(modifier.widthIn(max=72.dp).height(52.dp).gameControlFace(pressed&&enabled).clip(RoundedCornerShape(10.dp)).clickable(enabled=enabled,interactionSource=interaction,indication=null,role=Role.Button,onClick=onClick).semantics{contentDescription=description;if(!enabled)disabled()},contentAlignment=Alignment.Center) {
+    val isHint=label=="提示"
+    val tint=(if(isHint)Color(0xff5a380a) else Color(0xff1a4636)).copy(alpha=if(enabled)1f else .36f)
+    Box(modifier.widthIn(max=76.dp).height(52.dp).gameControlFace(pressed&&enabled,gold=isHint).clip(RoundedCornerShape(10.dp)).clickable(enabled=enabled,interactionSource=interaction,indication=null,role=Role.Button,onClick=onClick).semantics{contentDescription=description;if(!enabled)disabled()},contentAlignment=Alignment.Center) {
         Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.padding(bottom=2.dp)) {
             Icon(icon,null,Modifier.size(21.dp),tint=tint)
             Text(label,fontSize=(10f/LocalDensity.current.fontScale.coerceAtLeast(1f)).sp,lineHeight=12.sp,fontWeight=FontWeight.Bold,color=tint,maxLines=1)
@@ -112,24 +121,25 @@ private val LocalReducedMotion=staticCompositionLocalOf { false }
 @Composable private fun ActionDock(s:GameState,modifier:Modifier) {
     if(s.running){
         // Kept on the left, away from undo, hint and reset, so a repeated hint tap cannot skip the run.
-        Row(modifier.clubPanel(16.dp,3.dp).padding(horizontal=6.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
-            Box(Modifier.fillMaxWidth(.42f).height(50.dp).gameControlFace().clip(RoundedCornerShape(10.dp)).clickable(role=Role.Button){s.finishRun()}.semantics{contentDescription="跳过动画"},contentAlignment=Alignment.Center){
+        Row(modifier.oakDock(16.dp).padding(horizontal=7.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+            Box(Modifier.fillMaxWidth(.40f).height(50.dp).gameControlFace().clip(RoundedCornerShape(10.dp)).clickable(role=Role.Button){s.finishRun()}.semantics{contentDescription="跳过动画"},contentAlignment=Alignment.Center){
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
                     Icon(Icons.Default.SkipNext,null,Modifier.size(22.dp),tint=Green)
                     Text("跳过动画",fontSize=13.sp,fontWeight=FontWeight.Bold,color=Green)
                 }
             }
-            Spacer(Modifier.width(14.dp))
-            RunMeter(s,Modifier.weight(1f).padding(end=10.dp))
+            Spacer(Modifier.width(8.dp))
+            RunMeter(s,Modifier.weight(1f).height(50.dp).background(Color(0xfffffbf1).copy(alpha=.88f),RoundedCornerShape(10.dp)).border(1.dp,Color(0xff946b38).copy(alpha=.35f),RoundedCornerShape(10.dp)).padding(horizontal=10.dp,vertical=5.dp))
         }
         return
     }
     val id=s.selected;val placed=id?.let{i->s.placed.firstOrNull{it.id==i}}
-    Row(modifier.clubPanel(16.dp,3.dp).padding(horizontal=6.dp,vertical=5.dp).semantics{contentDescription="棋盘操作"},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+    Row(modifier.oakDock(16.dp).padding(horizontal=7.dp,vertical=5.dp).semantics{contentDescription="棋盘操作"},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
         val key=Modifier.weight(1f,fill=false).fillMaxWidth()
         Row(Modifier.weight(3.8f).semantics{contentDescription=if(placed!=null)"拼板操作" else if(id!=null)"托盘拼板操作" else "未选拼板"},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
             if(id!=null){
-                Box(Modifier.size(44.dp,52.dp).clubWell(10.dp),contentAlignment=Alignment.Center){NumberBadge(id,s,30.dp)}
+                val medShape=RoundedCornerShape(10.dp)
+                Box(Modifier.size(44.dp,52.dp).background(Brush.verticalGradient(listOf(Color(0xffb88e57),Color(0xff9e7440))),medShape).border(1.dp,Color(0xff886030),medShape),contentAlignment=Alignment.Center){NumberBadge(id,s,30.dp)}
                 turnActions(s.turnMode).forEach{action->
                     when(action){
                         -1->DockButton(Icons.Default.RotateLeft,"逆时针","逆时针旋转90度",modifier=key){s.rotatePiece(id,-1)}
@@ -137,13 +147,13 @@ private val LocalReducedMotion=staticCompositionLocalOf { false }
                         else->if(placed!=null)DockButton(Icons.Default.Unarchive,"移回",modifier=key){s.removePiece(id)}
                     }
                 }
-            }else Row(Modifier.weight(1f).height(52.dp).clubWell(10.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                Icon(Icons.Default.TouchApp,null,Modifier.size(18.dp),tint=Brown)
-                Text("点拼板选择 · 再点一次旋转",fontSize=11.sp,lineHeight=14.sp,color=Brown,maxLines=2)
+            }else Row(Modifier.weight(1f).height(52.dp).background(Color(0xfffffbf1).copy(alpha=.82f),RoundedCornerShape(10.dp)).border(1.dp,Color(0xff946b38).copy(alpha=.36f),RoundedCornerShape(10.dp)).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                Icon(Icons.Default.TouchApp,null,Modifier.size(18.dp),tint=Color(0xff5d4327))
+                Text("点拼板选择 · 再点一次旋转",fontSize=11.sp,lineHeight=14.sp,fontWeight=FontWeight.SemiBold,color=Color(0xff5d4327),maxLines=2)
             }
         }
-        Box(Modifier.size(1.dp,36.dp).background(Line))
-        DockButton(Icons.Default.Undo,"撤销",modifier=Modifier.weight(1f).fillMaxWidth()){s.undo()}
+        Box(Modifier.size(1.dp,34.dp).background(Color(0xff6c481c).copy(alpha=.36f)))
+        DockButton(Icons.Default.Undo,"撤销",enabled=s.canUndo,modifier=Modifier.weight(1f).fillMaxWidth()){s.undo()}
         DockButton(Icons.Default.Lightbulb,"提示",modifier=Modifier.weight(1f).fillMaxWidth()){s.hint()}
         DockButton(Icons.Default.Refresh,"重置",modifier=Modifier.weight(1f).fillMaxWidth()){s.showDialog("confirm-reset")}
     }
@@ -274,28 +284,44 @@ private val LocalReducedMotion=staticCompositionLocalOf { false }
     val solved=s.rules.levels.count{s.solved(it.id)};val solvedHere=levels.count{s.solved(it.id)}
     val hue=nativeColor(difficulty.color)
     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        HomeHero(s,Modifier.weight(.29f).fillMaxHeight())
-        Column(Modifier.weight(.71f).fillMaxHeight().clubPanel().padding(horizontal=10.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        HomeHero(s,Modifier.weight(.31f).fillMaxHeight())
+        Column(Modifier.weight(.69f).fillMaxHeight().clubPanel(20.dp).padding(horizontal=11.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth().height(36.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text("马术训练场",fontSize=17.sp,color=Green,fontWeight=FontWeight.Bold,maxLines=1)
-            Spacer(Modifier.weight(1f))
-            Row(Modifier.height(32.dp).background(Panel,RoundedCornerShape(50)).border(1.dp,Line,RoundedCornerShape(50)).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.EmojiEvents,null,Modifier.size(15.dp),tint=Accent)
+            Text("选择关卡",fontSize=18.sp,fontFamily=FontFamily.Serif,color=Green,fontWeight=FontWeight.Bold,maxLines=1)
+            Box(Modifier.weight(1f).height(8.dp).padding(horizontal=8.dp).drawBehind {
+                val cy=size.height/2;val d=3.dp.toPx()
+                val diamond=Path().apply{moveTo(0f,cy);lineTo(d,cy-d);lineTo(d*2,cy);lineTo(d,cy+d);close()}
+                drawPath(diamond,Color(0xffc89643))
+                if(size.width>d*2+2f)drawLine(Brush.horizontalGradient(listOf(Color(0xffd3b686),Color(0xffd3b686).copy(alpha=.16f))),Offset(d*2+2f,cy),Offset(size.width,cy),strokeWidth=1.dp.toPx())
+            })
+            val pill=RoundedCornerShape(50)
+            Row(Modifier.height(32.dp).background(Brush.verticalGradient(listOf(Color(0xfffffdf8),Color(0xfff3e6cd))),pill).border(1.dp,Color(0xffd5bc92),pill).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                Icon(Icons.Default.EmojiEvents,null,Modifier.size(15.dp),tint=Color(0xffc2882c))
                 Text("$solved / 80 已完成",fontSize=if(fontScale>1.15f)11.sp else 12.sp,maxLines=1,color=Green,fontWeight=FontWeight.Bold)
-                ProgressTrack(solved/80f,Green,Modifier.width(56.dp))
+                ProgressTrack(solved/80f,Green,Modifier.width(48.dp))
             }
-            Spacer(Modifier.width(6.dp));Action(Icons.Default.HelpOutline,"玩法",slot=36.dp){s.showDialog("help")}
-            Spacer(Modifier.width(6.dp));Action(Icons.Default.Settings,"设置",slot=36.dp){s.showDialog("settings")}
+            Spacer(Modifier.width(6.dp));Action(Icons.Default.HelpOutline,"玩法",slot=35.dp){s.showDialog("help")}
+            Spacer(Modifier.width(5.dp));Action(Icons.Default.Settings,"设置",slot=35.dp){s.showDialog("settings")}
         }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     s.rules.difficulties.forEachIndexed{index,d->
                         DifficultyPlaque(d,index,d.id==s.selectedDifficultyId,Modifier.weight(1f)){s.selectedDifficultyId=d.id}
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                    Text("${difficulty.label} · ${difficulty.originalLabel}",fontSize=12.sp,fontWeight=FontWeight.Bold,color=readable(difficulty.color,PlaqueFaceLight),maxLines=1)
-                    ProgressTrack(solvedHere/levels.size.coerceAtLeast(1).toFloat(),hue,Modifier.weight(1f))
-                    Text("$solvedHere / ${levels.size} 已完成",fontSize=11.sp,color=Brown,maxLines=1)
+                val progShape=RoundedCornerShape(50)
+                Row(Modifier.fillMaxWidth().background(Color(0xfff3e7d1),progShape).border(1.dp,Color(0xffe1cea8),progShape).padding(horizontal=10.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                    Text("${difficulty.label}进度",fontSize=11.5.sp,fontWeight=FontWeight.Bold,color=readable(difficulty.color,PlaqueFaceLight),maxLines=1)
+                    if(fontScale<=1.15f){
+                        Row(Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+                            levels.forEach{lvl->
+                                val filled=s.solved(lvl.id)
+                                Box(Modifier.weight(1f).height(5.5.dp).clip(progShape).background(if(filled)Brush.horizontalGradient(listOf(hue,Color(0xffe5b55c)))else Brush.horizontalGradient(listOf(Color(0xffe2d3b7),Color(0xffe2d3b7)))))
+                            }
+                        }
+                    }else{
+                        ProgressTrack(solvedHere/levels.size.coerceAtLeast(1).toFloat(),hue,Modifier.weight(1f))
+                    }
+                    Text("$solvedHere / ${levels.size}",fontSize=11.sp,fontWeight=FontWeight.Bold,color=readable(difficulty.color,PlaqueFaceLight),maxLines=1)
                 }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val cardHeight=maxOf((42f+max(0f,fontScale-1f)*32f).dp,(maxHeight-15.dp)/4)
@@ -308,22 +334,36 @@ private val LocalReducedMotion=staticCompositionLocalOf { false }
         }
     }
 }
-/** Photo card with the headline and a one-tap way back into the next unfinished level. */
+/** Clubhouse hero poster card with double-gold keyline and embossed brass CTA plaque. */
 @Composable private fun HomeHero(s:GameState,modifier:Modifier) {
     val next=s.recommendedLevel()
-    Box(modifier.shadow(5.dp,RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))) {
+    val heroShape=RoundedCornerShape(20.dp)
+    Box(modifier.shadow(6.dp,heroShape).clip(heroShape).border(1.5.dp,Color(0xff1b4737),heroShape)) {
         Image(painterResource(R.drawable.horse_arena),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Green.copy(alpha=.76f),.45f to Color.Transparent,1f to Green.copy(alpha=.92f))))
-        Column(Modifier.fillMaxSize().padding(14.dp)) {
-            Text("♞ RacingClub",fontSize=19.sp,fontFamily=FontFamily.Serif,fontWeight=FontWeight.Bold,color=Color.White,maxLines=1)
-            Text("EQUESTRIAN CLUB",fontSize=9.sp,letterSpacing=1.5.sp,color=Color(0xffffe5ae),maxLines=1)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xff13352f).copy(alpha=.76f),.42f to Color.Transparent,1f to Color(0xff0f2d26).copy(alpha=.95f))).drawBehind {
+            val inset=5.5.dp.toPx();val r=(20.dp.toPx()-inset).coerceAtLeast(4f)
+            if(size.width>inset*2 && size.height>inset*2){
+                drawRoundRect(Color(0xfff4d28a).copy(alpha=.48f),Offset(inset,inset),Size(size.width-inset*2,size.height-inset*2),CornerRadius(r),style=Stroke(1.dp.toPx()))
+            }
+        })
+        Column(Modifier.fillMaxSize().padding(15.dp)) {
+            Text("♞ RacingClub",fontSize=19.sp,fontFamily=FontFamily.Serif,fontWeight=FontWeight.Bold,color=Color(0xfffff8e3),maxLines=1)
+            Text("EQUESTRIAN ROUTE PUZZLE",fontSize=8.5.sp,letterSpacing=1.4.sp,fontWeight=FontWeight.Bold,color=Color(0xfff2cf88),maxLines=1)
             Spacer(Modifier.weight(1f))
-            Text("今天，\n跃过新的挑战",fontSize=20.sp,lineHeight=26.sp,fontWeight=FontWeight.Bold,color=Color.White)
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(Accent).clickable(role=Role.Button){s.start(next)}.semantics(mergeDescendants=true){contentDescription="继续挑战 ${next.number}"}.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text(if(s.inProgress(next.id))"继续 ${next.number}" else if(s.solved(next.id))"再挑战 ${next.number}" else "开始 ${next.number}",fontSize=14.sp,fontWeight=FontWeight.Bold,color=Color(0xff2e281b),maxLines=1)
-                    Spacer(Modifier.weight(1f));Icon(Icons.AutoMirrored.Filled.ArrowForward,null,Modifier.size(18.dp),tint=Green)
-                }
+            Text("马术训练场",fontSize=23.sp,lineHeight=27.sp,fontFamily=FontFamily.Serif,fontWeight=FontWeight.Bold,color=Color(0xfffff8e3),maxLines=1)
+            Text("转动拼板，连通道路，跃过障碍",fontSize=11.sp,lineHeight=15.sp,color=Color(0xfffff6e2).copy(alpha=.9f),maxLines=1,overflow=TextOverflow.Ellipsis)
+            Spacer(Modifier.height(10.dp))
+            val btnShape=RoundedCornerShape(12.dp)
+            val actionWord=if(s.inProgress(next.id))"继续挑战" else if(s.solved(next.id))"再次挑战" else "开始挑战"
+            Row(Modifier.fillMaxWidth().height(44.dp).shadow(3.dp,btnShape).clip(btnShape).background(Brush.verticalGradient(listOf(Color(0xffffe5a1),Color(0xfff0bb5c),Color(0xffe0a33f))),btnShape).border(1.dp,Color(0xffffecb9),btnShape).clickable(role=Role.Button){s.start(next)}.semantics(mergeDescendants=true){contentDescription="继续挑战 ${next.number}"}.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                Icon(Icons.Default.PlayArrow,null,Modifier.size(17.dp),tint=Color(0xff2d2210))
+                Spacer(Modifier.width(4.dp))
+                Text(actionWord,fontSize=13.5.sp,fontWeight=FontWeight.Bold,color=Color(0xff2d2210),maxLines=1)
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.size(1.dp,15.dp).background(Color(0xff6e4a1a).copy(alpha=.35f)))
+                Spacer(Modifier.width(8.dp))
+                Text("第 ${next.number} 关",fontSize=12.5.sp,fontWeight=FontWeight.Bold,color=Color(0xff2d2210),maxLines=1)
+            }
         }
     }
 }
@@ -332,33 +372,41 @@ private val LocalReducedMotion=staticCompositionLocalOf { false }
 @Composable private fun ClockText(s:GameState) {
     var tick by remember { mutableLongStateOf(0) }
     LaunchedEffect(s.running,s.foreground,s.dialog) { while(!s.running && s.foreground && s.dialog.isEmpty()) { tick++;delay(100) } }
-    Text(clock(if(s.running||s.screen=="win")s.elapsed else s.time()+tick*0),fontSize=12.sp,fontFamily=FontFamily.Monospace,color=Brown,maxLines=1)
+    Text(clock(if(s.running||s.screen=="win")s.elapsed else s.time()+tick*0),fontSize=12.5.sp,fontWeight=FontWeight.Bold,fontFamily=FontFamily.Monospace,color=Color(0xff1b4636),maxLines=1)
 }
 /** One compact bar: back, the level and its chapter, then ranking, settings and help. */
 @Composable private fun GameHeader(s:GameState,modifier:Modifier=Modifier,dark:Boolean=false) {
-    Row(modifier.fillMaxWidth().heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        Action(Icons.AutoMirrored.Filled.ArrowBack,"返回",slot=38.dp){s.home()}
+    Row(modifier.fillMaxWidth().heightIn(min=42.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        Action(Icons.AutoMirrored.Filled.ArrowBack,"返回",slot=36.dp,dark=dark){s.home()}
         Spacer(Modifier.width(2.dp))
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(1.dp)) {
-            Text("挑战 ${s.level.number}",fontSize=17.sp,lineHeight=19.sp,fontWeight=FontWeight.Bold,color=if(dark)Color.White else Green,maxLines=1)
+        Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+            Text("挑战 ${s.level.number}",fontSize=17.sp,lineHeight=19.sp,fontFamily=FontFamily.Serif,fontWeight=FontWeight.Bold,color=if(dark)Color(0xfffffae9) else Green,maxLines=1)
             DifficultyBadge(s.difficulty())
         }
-        Action(Icons.Default.EmojiEvents,"本关排行榜",slot=38.dp){s.showDialog("rank")}
-        Action(Icons.Default.Settings,"设置",slot=38.dp){s.showDialog("settings")}
-        Action(Icons.Default.HelpOutline,"玩法",slot=38.dp){s.showDialog("help")}
+        Action(Icons.Default.EmojiEvents,"本关排行榜",enabled=!s.running,slot=36.dp,dark=dark,goldTint=true){s.showDialog("rank")}
+        Action(Icons.Default.Settings,"设置",enabled=!s.running,slot=36.dp,dark=dark){s.showDialog("settings")}
+        Action(Icons.Default.HelpOutline,"玩法",enabled=!s.running,slot=36.dp,dark=dark){s.showDialog("help")}
     }
 }
-/** Stopwatch chip that floats over the board's top-left corner. */
+/** Ivory-and-brass chronometer capsule over the board's top-left corner. */
 @Composable private fun ClockChip(s:GameState,modifier:Modifier=Modifier) {
-    Row(modifier.height(30.dp).background(Panel.copy(alpha=.92f),RoundedCornerShape(50)).border(1.dp,Line,RoundedCornerShape(50)).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-        Icon(Icons.Default.Timer,null,Modifier.size(15.dp),tint=Brown)
+    val pill=RoundedCornerShape(50)
+    Row(modifier.height(31.dp).shadow(2.dp,pill).background(Brush.verticalGradient(listOf(Color(0xfffffef9),Color(0xfff5e9d2))),pill).border(1.2.dp,Color(0xffd1b68a),pill).padding(horizontal=11.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        Icon(Icons.Default.Timer,null,Modifier.size(15.dp),tint=Color(0xffb98229))
         ClockText(s)
+        Box(Modifier.size(1.dp,12.dp).background(Color(0xffd7c09a)))
+        Text("${s.moves} 步",fontSize=11.sp,fontWeight=FontWeight.Bold,color=Color(0xff6e5235),maxLines=1)
     }
 }
 
 /** The animation overlay reads the clock independently of the static board. */
 @Composable private fun RunBoard(s:GameState,modifier:Modifier,drag:BoardDrag) {
-    Box(modifier) {
+    Box(modifier.drawBehind {
+        val rx=size.width*.47f;val ry=size.height*.43f;val center=Offset(size.width*.5f,size.height*.55f)
+        if(rx>10f && ry>10f){
+            drawOval(Brush.radialGradient(listOf(Color(0xffddc294).copy(alpha=.46f),Color(0xffe9d5b1).copy(alpha=.22f),Color.Transparent),center=center,radius=max(rx,ry)),Offset(center.x-rx,center.y-ry),Size(rx*2,ry*2))
+        }
+    }) {
         NativeBoard3D(s,Modifier.fillMaxSize(),drag,topInset=38.dp)
         ClockChip(s,Modifier.align(Alignment.TopStart).padding(start=4.dp,top=2.dp))
     }
@@ -373,7 +421,10 @@ private val LocalReducedMotion=staticCompositionLocalOf { false }
     val reducedMotion=LocalReducedMotion.current
     BoxWithConstraints(modifier.clip(RoundedCornerShape(18.dp))) {
     Column(Modifier.fillMaxSize()) {
-        GameHeader(s,Modifier.background(Green).padding(horizontal=8.dp,vertical=4.dp),dark=true)
+        GameHeader(s,Modifier.background(Brush.horizontalGradient(listOf(Color(0xff214f3d),Color(0xff133629)))).drawBehind {
+            val bar=2.5.dp.toPx()
+            drawRect(Color(0xffd4a150),Offset(0f,size.height-bar),Size(size.width,bar))
+        }.padding(start=8.dp,end=8.dp,top=5.dp,bottom=7.dp),dark=true)
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal=9.dp,vertical=4.dp)) {
         SectionLabel("路线顺序"){
             EndpointLabel(false,s.startGate,if(s.level.solveEndpoints&&!s.running)({s.showDialog("start")})else null)
@@ -387,9 +438,10 @@ private val LocalReducedMotion=staticCompositionLocalOf { false }
             // 2:1 tile its largest cell size; cards never grow taller than such a tile needs.
             val pieces=s.level.requiredPieces;val gap=6f;val inset=8f
             fun unitFor(c:Int):Float{val rowsFor=(pieces.size+c-1)/c;return min(((maxWidth.value-gap*(c-1))/c-inset)/2f,(maxHeight.value-gap*(rowsFor-1))/rowsFor-inset)}
-            val choices=1..min(4,pieces.size.coerceAtLeast(1))
+            val minCols=if(pieces.size>=2 && maxWidth.value>=220f)2 else 1
+            val choices=minCols..min(4,pieces.size.coerceAtLeast(1))
             val fits=choices.filter{c->val n=(pieces.size+c-1)/c;maxHeight.value>=44*n+gap*(n-1)}
-            val columns=(fits.ifEmpty{choices.toList()}).maxBy{c->unitFor(c)-c*.01f}
+            val columns=(fits.ifEmpty{(1..min(4,pieces.size.coerceAtLeast(1))).toList()}).maxBy{c->unitFor(c)-c*.01f}
             val rows=pieces.chunked(columns)
             val cardWidth=(maxWidth.value-gap*(columns-1))/columns
             val cardHeight=min(cardWidth*.62f,(maxHeight.value-gap*(rows.size-1))/rows.size).coerceAtLeast(44f).dp
@@ -401,7 +453,13 @@ private val LocalReducedMotion=staticCompositionLocalOf { false }
                             val placed=s.placed.firstOrNull{it.id==id};val covered=placed?.let{s.rules.coveredBy(it,s.placed).isNotEmpty()}==true
                             val turn=placed?.r?:if(active)s.rotation else 0
                             var origin by remember{id.let{mutableStateOf(Offset.Zero)}}
-                            Box(Modifier.weight(1f).height(cardHeight).onGloballyPositioned{origin=it.positionInRoot()}.background(if(active)Color(0xfffff3da)else if(placed!=null)Well else Color.White,RoundedCornerShape(12.dp)).border(if(active)2.dp else 1.dp,if(active)Accent else Line,RoundedCornerShape(12.dp)).pointerInput(id,s.running){
+                            val slotShape=RoundedCornerShape(11.dp)
+                            val slotFill=when{
+                                active->listOf(Color(0xffe3ede0),Color(0xffeef4ea))
+                                placed!=null->listOf(Color(0xffe7d9bc),Color(0xffefe4cd))
+                                else->listOf(Color(0xffede0c5),Color(0xfff7efe0))
+                            }
+                            Box(Modifier.weight(1f).height(cardHeight).onGloballyPositioned{origin=it.positionInRoot()}.background(Brush.verticalGradient(slotFill),slotShape).then(if(active)Modifier.border(3.dp,Accent.copy(alpha=.45f),slotShape).border(1.6.dp,Green,slotShape) else Modifier.border(1.2.dp,if(covered)Color(0xffa96b1e).copy(alpha=.65f) else if(placed!=null)Color(0xffcbb187) else Color(0xffd5be97),slotShape)).pointerInput(id,s.running){
                                 awaitEachGesture{
                                     val down=awaitFirstDown(requireUnconsumed=false);if(s.running)return@awaitEachGesture
                                     // Another finger already owns a tile: this press changes nothing.
@@ -437,9 +495,14 @@ private val LocalReducedMotion=staticCompositionLocalOf { false }
                                     val numberBounds=if(u>0f)Rect(-origin.x/u+.04f,-origin.y/u+.04f,(size.width-origin.x)/u-.04f,(size.height-origin.y)/u-.04f)else null
                                     paintTile(s.rules,Placement(id,0,0,r),u,origin,materials,selected=active,number=true,minimumNumberFont=11.dp.toPx(),numberBounds=numberBounds)
                                 }
-                                if(covered)Icon(Icons.Default.Layers,null,Modifier.size(13.dp).align(Alignment.TopEnd),tint=Color(0xffa96b1e))
-                                else if(placed!=null)Icon(Icons.Default.CheckCircle,null,Modifier.size(14.dp).align(Alignment.TopEnd),tint=Green)
-                                if(placed!=null && cardHeight>=68.dp)Text(if(covered)"被遮挡"else"已放置",fontSize=9.sp,lineHeight=11.sp,fontWeight=FontWeight.Bold,color=Color.White,maxLines=1,modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=1.dp).background(if(covered)Color(CoveredTag)else Green,RoundedCornerShape(50)).padding(horizontal=7.dp,vertical=2.dp))
+                                if(placed!=null){
+                                    val tagShape=RoundedCornerShape(50)
+                                    val tagBg=if(covered)Color(CoveredTag)else Color(0xff21523e)
+                                    Row(Modifier.align(Alignment.TopEnd).padding(2.dp).background(tagBg,tagShape).border(.8.dp,Color(0xffffecbc).copy(alpha=.55f),tagShape).padding(horizontal=if(cardWidth>=132f)6.dp else 4.dp,vertical=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
+                                        Icon(if(covered)Icons.Default.Layers else Icons.Default.Check,null,Modifier.size(10.dp),tint=Color(0xfffff8e4))
+                                        if(cardWidth>=132f)Text(if(covered)"被遮挡"else"已放置",fontSize=9.sp,lineHeight=10.sp,fontWeight=FontWeight.Bold,color=Color(0xfffff8e4),maxLines=1)
+                                    }
+                                }
                             }
                         }
                         if(rows.size>1)repeat(columns-row.size){Spacer(Modifier.weight(1f))}
@@ -478,10 +541,12 @@ private val LocalReducedMotion=staticCompositionLocalOf { false }
     }}
     val(error,feedback)=message
     // Persistent amber feedback survives the gesture until every overlap is resolved.
-    Box(Modifier.fillMaxWidth().height(28.dp),contentAlignment=Alignment.CenterStart){
+    val isErr=error.isNotEmpty()
+    val fbShape=RoundedCornerShape(9.dp)
+    Box(Modifier.fillMaxWidth().height(28.dp).then(if(feedback.isNotEmpty())Modifier.background(Brush.verticalGradient(if(isErr)listOf(Color(0xfffdf1ed),Color(0xfff9e3dc))else listOf(Color(0xfff5ecd8),Color(0xffeee1c5))),fbShape).border(1.dp,if(isErr)Color(0xffdfa595)else Color(0xffdec9a3),fbShape).padding(horizontal=8.dp)else Modifier),contentAlignment=Alignment.CenterStart){
         if(feedback.isNotEmpty())Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-            if(error.isEmpty())Icon(if(feedback.contains("遮挡")||feedback.contains("叠放"))Icons.Default.Layers else Icons.Default.Info,null,Modifier.size(14.dp),tint=Color(0xffa96b1e))
-            Text(feedback,fontSize=10.sp,lineHeight=13.sp,color=if(error.isNotEmpty())Color(0xffa9442b)else Color(0xff925b1c),maxLines=2,modifier=Modifier.semantics{contentDescription="放置提示";stateDescription=feedback})
+            Icon(if(feedback.contains("遮挡")||feedback.contains("叠放"))Icons.Default.Layers else Icons.Default.Info,null,Modifier.size(13.dp),tint=if(isErr)Color(0xffa9442b)else Color(0xff9c6b24))
+            Text(feedback,fontSize=10.sp,lineHeight=12.sp,fontWeight=if(isErr)FontWeight.Bold else FontWeight.Medium,color=if(isErr)Color(0xffa9442b)else Color(0xff674c31),maxLines=2,modifier=Modifier.semantics{contentDescription="放置提示";stateDescription=feedback})
         }
     }
 }

@@ -1,6 +1,7 @@
 export function trayLayout(count, width, height, gap) {
   let best;
-  for (let columns = 1; columns <= Math.min(4, count); columns++) {
+  const minColumns = count >= 2 && width >= 220 ? 2 : 1;
+  for (let columns = minColumns; columns <= Math.min(4, count); columns++) {
     const rows = Math.ceil(count / columns);
     const cardWidth = (width - (columns - 1) * gap) / columns;
     const available = (height - (rows - 1) * gap) / rows;

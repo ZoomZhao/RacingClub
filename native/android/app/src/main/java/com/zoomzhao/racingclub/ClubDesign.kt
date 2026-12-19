@@ -11,8 +11,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -33,13 +39,40 @@ internal val ClubColors=lightColorScheme(
     surfaceContainerHigh=Panel,surfaceContainerHighest=Panel,surfaceContainer=Panel
 )
 
-/** Raised cream card: the single container style used on every screen. */
+/** Raised ivory-parchment clubhouse card with warm wood border and subtle inner hairline. */
 internal fun Modifier.clubPanel(radius:Dp=18.dp,elevation:Dp=5.dp):Modifier {
     val shape=RoundedCornerShape(radius)
-    return shadow(elevation,shape,ambientColor=Color(0xff6b4a2a),spotColor=Color(0xff6b4a2a)).background(Panel,shape).border(1.dp,Line,shape)
+    return shadow(elevation,shape,ambientColor=Color(0xff6b4a2a),spotColor=Color(0xff6b4a2a))
+        .clip(shape)
+        .drawBehind {
+            val r=radius.toPx();val inset=3.5.dp.toPx()
+            drawRoundRect(Brush.verticalGradient(listOf(Color(0xfffffef9),Color(0xfffaf1df),Color(0xfff3e6cc))),cornerRadius=CornerRadius(r))
+            if(size.width>inset*2 && size.height>inset*2){
+                drawRoundRect(Color(0xffe7d5b4),Offset(inset,inset),Size(size.width-inset*2,size.height-inset*2),CornerRadius((r-inset).coerceAtLeast(2f)),style=Stroke(1.dp.toPx()))
+            }
+        }
+        .border(1.5.dp,Color(0xffcbb188),shape)
 }
-/** Recessed area inside a panel, for the route and other grouped content. */
-internal fun Modifier.clubWell(radius:Dp=12.dp)=background(Well,RoundedCornerShape(radius))
+/** Recessed sand-parchment well inside a panel, for the route and other grouped content. */
+internal fun Modifier.clubWell(radius:Dp=12.dp):Modifier {
+    val shape=RoundedCornerShape(radius)
+    return background(Brush.verticalGradient(listOf(Color(0xfff3e7cf),Color(0xffece0c4))),shape).border(1.dp,Color(0xffdcc59d),shape)
+}
+/** Honey-oak wooden tray container for the fixed board action dock. */
+internal fun Modifier.oakDock(radius:Dp=16.dp):Modifier {
+    val shape=RoundedCornerShape(radius)
+    return shadow(4.dp,shape,ambientColor=Color(0xff442b10),spotColor=Color(0xff442b10))
+        .drawBehind {
+            val r=radius.toPx();val lip=2.5.dp.toPx();val inset=1.5.dp.toPx()
+            drawRoundRect(Color(0xff8c6434),Offset(0f,lip),Size(size.width,(size.height-lip).coerceAtLeast(1f)),CornerRadius(r))
+            val faceH=(size.height-lip).coerceAtLeast(1f)
+            drawRoundRect(Brush.verticalGradient(listOf(Color(0xffdfc193),Color(0xffc49a62))),Offset.Zero,Size(size.width,faceH),CornerRadius(r))
+            if(size.width>inset*2 && faceH>inset*2){
+                drawRoundRect(Color(0xfffff5de).copy(alpha=.36f),Offset(inset,inset),Size(size.width-inset*2,faceH-inset*2),CornerRadius((r-inset).coerceAtLeast(2f)),style=Stroke(1.dp.toPx()))
+            }
+            drawRoundRect(Color(0xff9e7440),Offset.Zero,Size(size.width,faceH),CornerRadius(r),style=Stroke(1.5.dp.toPx()))
+        }
+}
 
 /** Small section heading with an optional right-aligned note. */
 @Composable internal fun SectionLabel(title:String,modifier:Modifier=Modifier,note:String?=null,trailing:(@Composable RowScope.()->Unit)?=null) {

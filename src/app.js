@@ -150,12 +150,15 @@ function levelCard(level, next) {
   const state = progress ? '进行中' : done ? '已完成' : '未开始';
   const featured = id === next.id && (!done || progress);
   const counts = `${requiredPieces.length} 块拼板，${sequence.length} 次跨越`;
+  const seal = featured ? `<span class="level-flag">${icon('play')}</span>`
+    : progress ? `<span class="level-seal progress" aria-hidden="true">${icon('clock')}</span>`
+    : done ? `<span class="level-seal done" aria-hidden="true">${icon('check')}</span>` : '';
   const detail = progress ? `${icon('clock')}进行中` : done
     ? `${icon('check')}${best ? clock(best.millis) : '已完成'}`
     : best ? `最佳 ${clock(best.millis)}` : `${icon('tiles')}${requiredPieces.length} 块<i></i>${icon('jump')}${sequence.length} 跨`;
-  return `<button class="level-card${featured ? ' is-next' : ''}${progress ? ' is-progress' : done ? ' is-done' : ''}"
+  return `<button type="button" class="level-card${featured ? ' is-next' : ''}${progress ? ' is-progress' : done ? ' is-done' : ''}"
     data-level="${id}" aria-label="进入挑战 ${number}，${state}，${counts}${best ? '，最佳用时 ' + clock(best.millis) : ''}">
-    ${featured ? `<span class="level-flag">${icon('play')}</span>` : ''}
+    ${seal}
     <span class="level-number">${number}</span><span class="level-meta">${detail}</span></button>`;
 }
 
@@ -169,24 +172,25 @@ function renderHome() {
   const tabs = rules.difficulties.map((d, i) => {
     const on = d.id === active.id;
     const range = `${String(d.firstLevel).padStart(2, '0')}–${d.lastLevel}`;
-    return `<button class="tab${on ? ' is-active' : ''}" id="tab-${d.id}" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" aria-controls="levels" data-difficulty="${d.id}" style="--tint:${d.color}">
+    return `<button type="button" class="tab${on ? ' is-active' : ''}" id="tab-${d.id}" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-difficulty="${d.id}" style="--tint:${d.color}">
       <span class="tab-roman" aria-hidden="true">${ROMAN[i]}</span><span class="tab-name">${d.label}</span><span class="tab-range">${range}</span></button>`;
   }).join('');
   app.innerHTML = `<main class="home">
     <section class="hero">
-      <div class="brand"><img src="./public/assets/club-crest.svg" alt="" width="46" height="52">RacingClub</div>
+      <div class="brand"><img src="./public/assets/club-crest.svg" alt="" width="46" height="52"><span class="brand-copy"><b>RacingClub</b><small>EQUESTRIAN ROUTE PUZZLE</small></span></div>
       <div class="hero-copy">
         <h1>马术训练场</h1>
         <p>转动拼板，连通道路，让马儿依次跃过障碍。</p>
-        <button class="hero-button" data-level="${next.id}">${icon('play')}${action}<span>第 ${next.number} 关</span></button>
+        <button type="button" class="hero-button" data-level="${next.id}">${icon('play')}${action}<span>第 ${next.number} 关</span></button>
       </div>
     </section>
     <section class="levels-panel" aria-labelledby="choose-level">
       <header class="topbar">
         <h2 id="choose-level">选择关卡</h2>
-        <span class="total" aria-label="已完成 ${solved} / ${rules.levels.length}">${icon('trophy')}<b>${solved}</b> / ${rules.levels.length}</span>
-        <button class="icon-button" data-action="help" title="玩法说明" aria-label="玩法说明">${icon('book')}</button>
-        <button class="icon-button" data-action="settings" title="设置" aria-label="设置">${icon('settings')}</button>
+        <span class="topbar-rule" aria-hidden="true"></span>
+        <span class="total" aria-label="已完成 ${solved} / ${rules.levels.length}">${icon('trophy')}<b>${solved}</b><span>/ ${rules.levels.length}</span></span>
+        <button type="button" class="icon-button" data-action="help" title="玩法说明" aria-label="玩法说明">${icon('book')}</button>
+        <button type="button" class="icon-button" data-action="settings" title="设置" aria-label="设置">${icon('settings')}</button>
       </header>
       <div class="tabs" role="tablist" aria-label="难度">${tabs}</div>
       <div id="levels" role="tabpanel" aria-labelledby="tab-${active.id}" style="--tint:${active.color}">
@@ -221,12 +225,12 @@ function buildGame() {
     <section class="dock card" aria-label="棋盘操作"></section>
     <aside class="workbench card" aria-label="关卡工作台">
       <header class="game-head">
-        <button class="icon-button" data-action="home" title="返回关卡列表" aria-label="返回关卡列表">${icon('back')}</button>
+        <button type="button" class="icon-button" data-action="home" title="返回关卡列表" aria-label="返回关卡列表">${icon('back')}</button>
         <div class="game-title"></div>
         <div class="head-actions">
-          <button class="icon-button" data-action="rank" title="本关排行榜" aria-label="本关排行榜">${icon('trophy')}</button>
-          <button class="icon-button" data-action="help" title="玩法说明" aria-label="玩法说明">${icon('book')}</button>
-          <button class="icon-button" data-action="settings" title="设置" aria-label="设置">${icon('settings')}</button>
+          <button type="button" class="icon-button" data-action="rank" title="本关排行榜" aria-label="本关排行榜">${icon('trophy')}</button>
+          <button type="button" class="icon-button" data-action="help" title="玩法说明" aria-label="玩法说明">${icon('book')}</button>
+          <button type="button" class="icon-button" data-action="settings" title="设置" aria-label="设置">${icon('settings')}</button>
         </div>
       </header>
       <section class="route" aria-label="路线顺序"></section>
@@ -323,12 +327,12 @@ function renderRoute() {
 }
 
 function dockButton(action, iconName, label, description = label, disabled = false) {
-  return `<button class="dock-button${action === 'hint' ? ' hint' : ''}" data-action="${action}" title="${description}" aria-label="${description}"${disabled ? ' disabled' : ''}>${icon(iconName)}<span>${label}</span></button>`;
+  return `<button type="button" class="dock-button${action === 'hint' ? ' hint' : ''}" data-action="${action}" title="${description}" aria-label="${description}"${disabled ? ' disabled' : ''}>${icon(iconName)}<span>${label}</span></button>`;
 }
 function renderDock() {
   const host = app.querySelector('.dock');
   if (session.running) {
-    host.innerHTML = `<button class="skip-button" data-action="skip">${icon('skip')}<span>跳过动画</span></button>
+    host.innerHTML = `<button type="button" class="skip-button" data-action="skip">${icon('skip')}<span>跳过动画</span></button>
       <div class="run-meter"><div class="meter-line">${icon('trophy', 'icon tiny gold')}<b class="meter-count"></b><span class="meter-cheer"></span></div><div class="meter-track"><i></i></div></div>`;
     updateMeter();
     return;
@@ -404,9 +408,9 @@ function renderTray() {
     const active = session.selected === id;
     const r = placed ? placed.r : active ? session.rotation : 0;
     const state = covered ? '被遮挡' : placed ? '已放置' : '待放置';
-    return `<button class="piece-card${active ? ' is-active' : ''}${placed ? ' is-placed' : ''}${covered ? ' is-covered' : ''}" data-piece="${id}" data-turn="${r}"
+    return `<button type="button" class="piece-card${active ? ' is-active' : ''}${placed ? ' is-placed' : ''}${covered ? ' is-covered' : ''}" data-piece="${id}" data-turn="${r}"
       aria-label="拼板 ${id}，${state}，${r * 90} 度${active ? '，已选中' : ''}" aria-pressed="${active}">
-      <canvas aria-hidden="true"></canvas>${placed ? `<span class="tag" title="${covered ? '被遮挡' : '已放置'}">${covered ? icon('layers', 'icon tiny') : icon('check', 'icon tiny')}<span>${covered ? '被遮挡' : '已放置'}</span></span>` : ''}</button>`;
+      <canvas aria-hidden="true"></canvas>${placed ? `<span class="tag" title="${covered ? '被遮挡' : '已放置'}">${covered ? icon('layers', 'icon tiny') : icon('check', 'icon tiny')}<span class="tag-label">${covered ? '被遮挡' : '已放置'}</span></span>` : ''}</button>`;
   }).join('');
   for (const card of host.querySelectorAll('.piece-card')) {
     card.addEventListener('pointerdown', trayPointerDown);
